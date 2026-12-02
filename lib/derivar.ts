@@ -29,7 +29,10 @@ function renderDerivarEmail(payload: DerivarPayload, lawyer: Lawyer | null): str
   const value = (text?: string) => (text && text.trim() ? escapeHtml(text.trim()) : "No indicado");
   const summary = value(payload.summaryCase).replace(/\n/g, "<br/>");
   // Si el abogado no está en el directorio, el correo va al aviso general y hay que reenviarlo a mano.
-  const notFound = lawyer
+  // El aviso solo tiene sentido si el cliente pidió un abogado concreto y no se ha encontrado.
+  // Si no pidió ninguno (p. ej. "quiero hablar con una persona" o "con administración"), el correo va al aviso general y es lo esperado.
+  const pidioAbogado = Boolean(payload.lawyerName && payload.lawyerName.trim());
+  const notFound = lawyer || !pidioAbogado
     ? ""
     : `<p style="margin:0 0 24px; color:#b45309;">El abogado solicitado (${value(payload.lawyerName)}) no está en el directorio: revisar a mano.</p>`;
 
@@ -54,7 +57,7 @@ function renderDerivarEmail(payload: DerivarPayload, lawyer: Lawyer | null): str
               <div style="background:#070b2a; color:#ffffff; padding:18px; border-radius:10px; text-align:center; margin-bottom:24px;">
                 <p style="margin:0; font-size:13px; color:#d7d9e8;">Tipo de aviso</p>
                 <p style="margin:5px 0 0; font-size:20px; font-weight:bold;">Derivación a abogado</p>
-                <p style="margin:8px 0 0; font-size:15px; color:#d7d9e8;">Abogado: <strong style="color:#ffffff;">${value(payload.lawyerName)}</strong></p>
+                <p style="margin:8px 0 0; font-size:15px; color:#d7d9e8;">Abogado: <strong style="color:#ffffff;">${pidioAbogado ? value(payload.lawyerName) : "Sin abogado concreto (aviso general)"}</strong></p>
               </div>
               ${notFound}
               <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse; margin-bottom:24px;">
@@ -83,7 +86,8 @@ function renderDerivarEmail(payload: DerivarPayload, lawyer: Lawyer | null): str
 }
 
 // Derivación a un abogado interno: guarda el lead y envía el resumen por correo.
-export async function handleDerivar(payload: DerivarPayload): Promise<void> {
+// Devuelve true si envió el correo y false si ya se había enviado el mismo aviso hace poco (cliente que repite la petición en la llamada).
+export async function handleDerivar(payload: DerivarPayload): Promise<boolean> {
   // Un valor sin rellenar del agente de voz ("{{sessionId}}") no sirve como identificador: se usa el teléfono.
   const givenSession = payload.sessionId && !/^\{\{.*\}\}$/.test(payload.sessionId.trim()) ? payload.sessionId : "";
   const sessionId = givenSession || payload.clientPhone || "";
@@ -99,9 +103,26 @@ export async function handleDerivar(payload: DerivarPayload): Promise<void> {
   const lawyer = findLawyer(payload.lawyerName);
   const recipients = lawyer && isSendableLawyerEmail(lawyer.email) ? [lawyer.email] : [requireEnv("EMAIL_NOTIFY_TO")];
 
+  const to = recipients.join(", ");
+
+  // Antiduplicados: si el cliente repite "quiero hablar con X" durante la llamada, la IA vuelve a llamar a la herramienta.
+  // Si ya salió un aviso igual (mismo teléfono y mismos destinatarios) en los últimos 10 minutos, no se reenvía.
+  const phone = (payload.clientPhone ?? "").trim();
+  if (phone) {
+    const { rows } = await query(
+      `SELECT 1 FROM eliasymunozabogados_emails
+       WHERE asunto = 'DERIVACIÓN A ABOGADO' AND estado = 'enviado' AND destinatarios = $1
+         AND texto LIKE '%' || $2 || '%' AND created_at > NOW() - INTERVAL '10 minutes'
+       LIMIT 1`,
+      [to, phone]
+    );
+    if (rows.length > 0) return false;
+  }
+
   await sendMail({
-    to: recipients.join(", "),
+    to,
     subject: "DERIVACIÓN A ABOGADO",
     html: renderDerivarEmail(payload, lawyer),
   });
+  return true;
 }

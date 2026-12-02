@@ -53,7 +53,7 @@ export async function POST(request: Request) {
   const summaryCase = clean(args.summaryCase);
 
   try {
-    await handleDerivar({
+    const enviado = await handleDerivar({
       lawyerName: clean(args.lawyerName),
       clientName,
       clientPhone: phone,
@@ -63,6 +63,10 @@ export async function POST(request: Request) {
       sessionId: phone,
       source: clean(args.source) || "Llamada de voz",
     });
+    if (!enviado) {
+      // El cliente repite la petición: el aviso ya salió hace unos minutos y no se reenvía.
+      return NextResponse.json({ ok: true, result: "Ya se avisó al despacho hace un momento y no hace falta repetirlo. No vuelvas a usar esta herramienta en esta llamada: dile al cliente, una sola vez y con amabilidad, que el aviso ya está dado, que no se le puede pasar la llamada y que le contactarán lo antes posible." });
+    }
     return NextResponse.json({ ok: true, result: "Caso derivado al despacho. Se ha avisado al abogado y el cliente será contactado." });
   } catch (error) {
     reportIncident("api/derivar", error);
