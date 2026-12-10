@@ -42,6 +42,7 @@ npm run dev
 - `npm run build` — Build de producción
 - `npm run start` — Servidor de producción (tras `npm run build`)
 - `npm run lint` — Linter
+- `npm test` — Pruebas (ver «Pruebas»)
 
 ## Despliegue en Easypanel (Dockerfile)
 
@@ -89,10 +90,32 @@ conocimiento, estado, errores y costes. No escribe nada. Código en `lib/mcp/` y
    - Claude Code: `claude mcp add --transport http elias-munoz https://<dominio>/api/mcp --header "Authorization: Bearer <token>"`
    - Claude (web o escritorio), conector personalizado: `https://<dominio>/api/mcp?token=<token>`
 
+Todas sus consultas SQL van en una transacción de solo lectura (`readOnlyQuery` en `lib/db.ts`): la base de datos
+rechaza cualquier escritura. La única escritura es el registro del coste de OpenAI cuando se pregunta al RAG.
+
+Base de conocimiento (RAG): `consultar_rag` hace la misma búsqueda que `sistema_rag` (la IA del chat y de voz) y
+devuelve enteros los fragmentos encontrados, con id, categoría y distancia, y la respuesta que recibe la IA.
+`ver_documentos_rag` da el recuento y, con `id`, un fragmento entero.
+
 Los errores de producción se guardan en `eliasymunozabogados_logs` desde que existe la tabla (`listar_logs`).
 
 Cada correo que envía el sistema (enviado o fallido) se guarda en `eliasymunozabogados_emails` (`sql/emails.sql`),
 con destinatarios, asunto, texto y HTML, y se consulta con `listar_correos` y `ver_correo`.
+
+## Registro de cambios
+
+Cada cambio del sistema se explica en lenguaje sencillo en `cambios/` (un archivo por cambio, con el índice en
+`cambios/README.md`), en el mismo commit que el cambio. El MCP lo sirve con `ver_cambios`. Cómo añadir uno: ver
+`cambios/README.md`.
+
+## Pruebas
+
+```bash
+npm test
+```
+
+Ejecuta `scripts/test-*.mjs` con Node 22.18+ o 24, sin base de datos ni claves reales (usan los stubs de
+`scripts/test-stubs/`).
 
 ## Seguridad
 

@@ -5,5 +5,6 @@ node_modules
 .env.*
 !.env.example
 README.md
+# Solo los .md de la raíz: cambios/*.md tiene que entrar en la imagen (lo sirve ver_cambios en el MCP).
 *.md
 .DS_Store

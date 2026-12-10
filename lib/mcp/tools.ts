@@ -1,12 +1,15 @@
-import { query, getAppointments, getDashboardSettings, getLeadsKpis, getLeadNotas, getTranscriptionById } from "../db";
+import { readOnlyQuery, getAppointments, getDashboardSettings, getLeadsKpis, getLeadNotas, getTranscriptionById } from "../db";
 import { isAiAvailable, isWorkingHours } from "../availability";
 import { formatMadrid, parseMadridLocal } from "../dateFormat";
 import { AGENT_SYSTEM_PROMPT, TOOL_DESCRIPTIONS } from "../chat/prompt";
-import { CATEGORIES, CHAT_TOOLS, runSistemaRag } from "../chat/tools";
+import { buscarFragmentosRag, CATEGORIES, CHAT_TOOLS, RAG_TOP_K, responderConFragmentos, type FragmentoRag } from "../chat/tools";
+import { leerCambio, listarCambios } from "../cambios";
 import { costUsd, priceFor, usdPerEur } from "../usage";
 
 // Herramientas del MCP de socios. Todas son de SOLO LECTURA: ninguna escribe en la base de datos
-// ni llama a algo que cambie el sistema (salvo el registro de tokens de OpenAI al consultar el RAG).
+// ni llama a algo que cambie el sistema (salvo el registro de tokens de OpenAI al consultar el RAG, que es el coste).
+// Las consultas SQL de este archivo van en una transacción de solo lectura: Postgres rechaza cualquier escritura.
+const query = readOnlyQuery;
 
 const LEADS = "eliasymunozabogados_leads";
 const NOTAS = "eliasymunozabogados_lead_notas";
@@ -150,6 +153,11 @@ function leadOut(lead: LeadRow, full = false) {
     resumen: full ? lead.summary : lead.summary?.slice(0, 200) ?? null,
     ...(full ? { resumen_ultima_llamada: lead.resumen_llamada } : {}),
   };
+}
+
+// Un fragmento del RAG tal cual está guardado, con el texto entero.
+function fragmentoOut(f: Omit<FragmentoRag, "distancia">) {
+  return { id: f.id, categoria: f.categoria, caracteres: f.texto.length, texto: f.texto, metadata: f.metadata };
 }
 
 export const MCP_TOOLS: McpTool[] = [
@@ -491,12 +499,17 @@ export const MCP_TOOLS: McpTool[] = [
   },
   {
     name: "consultar_rag",
-    description: "Hace una pregunta a la base de conocimiento del despacho (la misma herramienta sistema_rag que usan el chat y el agente de voz) y devuelve la respuesta. Tiene un pequeño coste de OpenAI por consulta.",
+    description:
+      "Hace una pregunta a la base de conocimiento del despacho (RAG) con la misma búsqueda que la herramienta sistema_rag del chat y del agente de voz. " +
+      "Devuelve ENTEROS los fragmentos encontrados (id, categoría, distancia a la pregunta: 0 = idéntico) y la respuesta que sistema_rag redacta con ellos, que es lo que recibe la IA. " +
+      "Con 10 resultados (por defecto) son los mismos fragmentos que usa la IA. Cuesta una fracción de céntimo de OpenAI; con solo_fragmentos, menos (no redacta la respuesta).",
     inputSchema: {
       type: "object",
       properties: {
         pregunta: { type: "string", description: "La pregunta, como la haría un cliente." },
-        categoria: { type: "string", enum: [...CATEGORIES], description: "Opcional: limita la búsqueda a una categoría." },
+        categoria: { type: "string", enum: [...CATEGORIES], description: "Opcional: limita la búsqueda a una categoría, como hace la IA cuando la indica." },
+        resultados: { type: "integer", description: `Cuántos fragmentos devolver, de 1 a ${RAG_TOP_K} (por defecto ${RAG_TOP_K}, los mismos que recibe la IA).` },
+        solo_fragmentos: { type: "boolean", description: "true: solo los fragmentos, sin redactar la respuesta de sistema_rag." },
       },
       required: ["pregunta"],
     },
@@ -504,31 +517,95 @@ export const MCP_TOOLS: McpTool[] = [
       const pregunta = str(args, "pregunta");
       if (!pregunta) throw new ToolInputError("Falta pregunta");
       const categoria = str(args, "categoria");
-      const known = (CATEGORIES as readonly string[]).includes(categoria) ? categoria : undefined;
-      return { pregunta, categoria: known ?? null, respuesta: await runSistemaRag({ query: pregunta, category: known }) };
+      if (categoria && !(CATEGORIES as readonly string[]).includes(categoria)) {
+        throw new ToolInputError(`categoria debe ser una de: ${CATEGORIES.join(", ")}`);
+      }
+      const resultados = int(args, "resultados", RAG_TOP_K, 1, RAG_TOP_K);
+      const fragmentos = await buscarFragmentosRag({ query: pregunta, category: categoria || undefined, limit: resultados }, query);
+      return {
+        pregunta,
+        categoria: categoria || null,
+        resultados,
+        fragmentos: fragmentos.map((f, i) => ({ posicion: i + 1, ...fragmentoOut(f), distancia: Math.round(f.distancia * 10000) / 10000 })),
+        ...(args.solo_fragmentos === true || args.solo_fragmentos === "true" ? {} : { respuesta_sistema_rag: await responderConFragmentos(pregunta, fragmentos) }),
+      };
     },
   },
   {
     name: "ver_documentos_rag",
-    description: "Documentos de la base de conocimiento (RAG): cuántos hay por categoría y, con categoria, el inicio de cada fragmento. Por páginas.",
-    inputSchema: { type: "object", properties: { categoria: { type: "string", enum: [...CATEGORIES] }, ...PAGE_PROPS } },
+    description:
+      "Contenido de la base de conocimiento (RAG). Sin argumentos: cuántos fragmentos hay en total y por categoría. " +
+      "Con categoria: el inicio y el tamaño de cada fragmento, por páginas. Con id: ese fragmento ENTERO.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        id: { type: "string", description: "Id de un fragmento (de esta lista o de consultar_rag): lo devuelve entero." },
+        categoria: { type: "string", enum: [...CATEGORIES] },
+        ...PAGE_PROPS,
+      },
+    },
     async run(args) {
+      const id = str(args, "id");
+      if (id) {
+        const { rows } = await query<{ id: string; text: string; metadata: { category?: string } | null }>(
+          `SELECT id::text AS id, text, metadata FROM ${VECTORS} WHERE id::text = $1`,
+          [id]
+        );
+        const r = rows[0];
+        if (!r) return { encontrado: false, id };
+        return { encontrado: true, ...fragmentoOut({ id: r.id, texto: r.text, categoria: r.metadata?.category ?? null, metadata: r.metadata }) };
+      }
       const categoria = str(args, "categoria");
       if (!categoria) {
         const { rows } = await query<{ categoria: string | null; fragmentos: number }>(
           `SELECT metadata->>'category' AS categoria, COUNT(*)::int AS fragmentos FROM ${VECTORS} GROUP BY 1 ORDER BY 2 DESC`
         );
-        return { por_categoria: rows };
+        return { total: rows.reduce((a, r) => a + r.fragmentos, 0), por_categoria: rows };
       }
       const { pagina, porPagina, offset } = paging(args, 20);
       const [total, rows] = await Promise.all([
         query<{ n: string }>(`SELECT COUNT(*)::text AS n FROM ${VECTORS} WHERE metadata->>'category' = $1`, [categoria]),
-        query<{ id: string; text: string; metadata: unknown }>(`SELECT id, text, metadata FROM ${VECTORS} WHERE metadata->>'category' = $1 ORDER BY id LIMIT ${porPagina} OFFSET ${offset}`, [categoria]),
+        query<{ id: string; text: string; metadata: unknown }>(`SELECT id::text AS id, text, metadata FROM ${VECTORS} WHERE metadata->>'category' = $1 ORDER BY id LIMIT ${porPagina} OFFSET ${offset}`, [categoria]),
       ]);
       return {
-        fragmentos: rows.rows.map((r) => ({ id: r.id, metadata: r.metadata, inicio: r.text.slice(0, 300) })),
+        fragmentos: rows.rows.map((r) => ({ id: r.id, metadata: r.metadata, caracteres: r.text.length, inicio: r.text.slice(0, 300), ver: "ver_documentos_rag con id para verlo entero" })),
         paginacion: paginacion(Number(total.rows[0]?.n ?? 0), pagina, porPagina),
       };
+    },
+  },
+  {
+    name: "ver_cambios",
+    description:
+      "Registro de cambios del sistema en lenguaje sencillo (carpeta cambios/ de la versión desplegada): qué se cambió, cuándo, por qué y cómo comprobarlo. " +
+      "Sin archivo: la lista, del más reciente al más antiguo (con desde, solo los de ese día en adelante). Con archivo: ese cambio entero.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        archivo: { type: "string", description: "Nombre del cambio (de la lista), p. ej. 2026-12-10-registro-de-cambios." },
+        desde: { type: "string", description: "Primer día, DD-MM-YYYY (incluido)." },
+      },
+    },
+    async run(args) {
+      const archivo = str(args, "archivo");
+      if (archivo) {
+        const texto = leerCambio(archivo);
+        return texto === null ? { encontrado: false, archivo } : { archivo: archivo.replace(/\.md$/, ""), texto };
+      }
+      const desdeTexto = str(args, "desde");
+      const m = desdeTexto.match(/^(\d{1,2})-(\d{1,2})-(\d{4})$/);
+      const desde = m ? `${m[3]}-${m[2].padStart(2, "0")}-${m[1].padStart(2, "0")}` : undefined;
+      // Fecha real (no 31-02-2026): al pasarla a Date y volver tiene que quedar igual.
+      if (desdeTexto && (!desde || new Date(`${desde}T00:00:00Z`).toISOString().slice(0, 10) !== desde)) {
+        throw new ToolInputError("desde debe ser una fecha DD-MM-YYYY");
+      }
+      let cambios;
+      try {
+        cambios = listarCambios(undefined, desde);
+      } catch (error) {
+        if ((error as { code?: string }).code !== "ENOENT") throw error;
+        return { total: 0, cambios: [], nota: "Esta versión no trae el registro de cambios (carpeta cambios/)." };
+      }
+      return { total: cambios.length, cambios, ver: "ver_cambios con archivo para leer uno entero" };
     },
   },
   {

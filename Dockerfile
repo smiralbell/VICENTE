@@ -23,6 +23,8 @@ RUN adduser --system --uid 1001 nextjs
 RUN mkdir -p ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Registro de cambios: lo sirve ver_cambios en el MCP de socios (lib/cambios.ts).
+COPY --from=builder --chown=nextjs:nodejs /app/cambios ./cambios
 
 USER nextjs
 

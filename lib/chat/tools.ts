@@ -15,7 +15,8 @@ import { describeChatDatos, getChatDatos, saveChatDatos } from "./datos";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
 const VECTORS_TABLE = "eliasymunozabogados_vectors";
-const RAG_TOP_K = 10;
+// Fragmentos que recibe la IA en cada consulta a la base de conocimiento.
+export const RAG_TOP_K = 10;
 
 const RAG_SYSTEM_PROMPT =
   "You are an assistant for question-answering tasks. Use the following pieces of retrieved context to answer the question.\n" +
@@ -141,32 +142,58 @@ export const CHAT_TOOLS: ToolDefinition[] = [
 // La base de vectores se creó con este modelo (1536 dimensiones). Otro modelo daría resultados incorrectos.
 const EMBEDDING_MODEL = "text-embedding-3-small";
 
-export async function runSistemaRag(args: { query: string; category?: string }): Promise<string> {
+const RAG_SIN_RESULTADOS = "No dispongo de información sobre ese tema en la base de conocimiento.";
+
+// Un fragmento de la base de conocimiento, entero, con su distancia a la pregunta (coseno: 0 = idéntico).
+export type FragmentoRag = { id: string; texto: string; categoria: string | null; metadata: unknown; distancia: number };
+
+type RagRow = { id: string; text: string; metadata: { category?: string } | null; distancia: number | string };
+
+// Busca en la base de conocimiento los fragmentos más cercanos a la pregunta (por defecto, los RAG_TOP_K que recibe la IA).
+// `run` permite al MCP hacer la consulta en una transacción de solo lectura.
+export async function buscarFragmentosRag(
+  args: { query: string; category?: string; limit?: number },
+  run: typeof query = query
+): Promise<FragmentoRag[]> {
   const embedding = await createEmbedding(args.query, EMBEDDING_MODEL);
   const vector = `[${embedding.join(",")}]`;
 
-  const params: (string | number)[] = [vector, RAG_TOP_K];
+  const params: (string | number)[] = [vector, args.limit ?? RAG_TOP_K];
   let where = "";
   if (args.category) {
     params.push(args.category);
     where = "WHERE metadata->>'category' = $3";
   }
 
-  const { rows } = await query<{ content: string }>(
-    `SELECT text AS content FROM ${VECTORS_TABLE} ${where} ORDER BY embedding <=> $1::vector LIMIT $2`,
+  const { rows } = await run<RagRow>(
+    `SELECT id::text AS id, text, metadata, embedding <=> $1::vector AS distancia FROM ${VECTORS_TABLE} ${where} ORDER BY embedding <=> $1::vector LIMIT $2`,
     params
   );
+  return rows.map((row) => ({
+    id: row.id,
+    texto: row.text,
+    categoria: row.metadata?.category ?? null,
+    metadata: row.metadata,
+    distancia: Number(row.distancia),
+  }));
+}
 
-  if (rows.length === 0) {
-    return "No dispongo de información sobre ese tema en la base de conocimiento.";
+// Redacta la respuesta de sistema_rag con los fragmentos encontrados: es lo que recibe la IA del chat y de voz.
+export async function responderConFragmentos(pregunta: string, fragmentos: FragmentoRag[]): Promise<string> {
+  if (fragmentos.length === 0) {
+    return RAG_SIN_RESULTADOS;
   }
-
-  const context = rows.map((row) => row.content).join("\n\n");
+  const context = fragmentos.map((fragmento) => fragmento.texto).join("\n\n");
   const answer = await chatCompletion(requireEnv("OPENAI_CHAT_MODEL"), [
     { role: "system", content: RAG_SYSTEM_PROMPT + context },
-    { role: "user", content: args.query },
+    { role: "user", content: pregunta },
   ]);
   return answer.content ?? "No dispongo de información sobre ese tema.";
+}
+
+export async function runSistemaRag(args: { query: string; category?: string }): Promise<string> {
+  const fragmentos = await buscarFragmentosRag(args);
+  return responderConFragmentos(args.query, fragmentos);
 }
 
 export type AgendarArgs = {

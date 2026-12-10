@@ -21,6 +21,27 @@ export async function query<T = unknown>(
   }
 }
 
+// Consulta dentro de una transacción de solo lectura que siempre se deshace: Postgres rechaza
+// cualquier escritura (error 25006). La usa el MCP de socios, que nunca debe cambiar datos.
+export async function readOnlyQuery<T = unknown>(
+  text: string,
+  params?: (string | number | boolean | null)[]
+): Promise<{ rows: T[]; rowCount: number | null }> {
+  const client = await pool.connect();
+  let broken: Error | undefined;
+  try {
+    await client.query("BEGIN READ ONLY");
+    const result = await client.query(text, params);
+    return { rows: result.rows as T[], rowCount: result.rowCount };
+  } finally {
+    // Si no se puede deshacer, la conexión se descarta para no devolver al pool una transacción abierta.
+    await client.query("ROLLBACK").catch((error: Error) => {
+      broken = error;
+    });
+    client.release(broken);
+  }
+}
+
 // Ejecuta varias consultas en una transacción: si una falla, se deshacen todas.
 export async function transaction<T>(
   fn: (run: typeof query) => Promise<T>
