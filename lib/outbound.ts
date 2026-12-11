@@ -1,10 +1,10 @@
-import { huecosLibresTexto } from "./huecos";
 import { reportIncident } from "./incidents";
 import { query, getDashboardSettings } from "./db";
 import { requireEnv } from "./env";
 import { createPhoneCall } from "./retell";
 import { validatePhone } from "./phone";
 import { sendAviso, type Aviso } from "./avisos";
+import { programarValoracion } from "./valoracion";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
 
@@ -36,6 +36,8 @@ async function upsertLead(
       [sessionId, fields.name, fields.phone, fields.email, fields.summary, fields.source, fields.status]
     );
   }
+  // La IA rellena «Caso» y «Según la IA» con lo que escribió en el formulario (no espera).
+  programarValoracion(sessionId);
 }
 
 // El aviso al despacho no debe impedir guardar el lead: si el correo falla, queda registrado como incidencia.
@@ -97,7 +99,7 @@ export async function handleOutbound(payload: OutboundPayload): Promise<Outbound
       fromNumber: requireEnv("RETELL_FROM_NUMBER"),
       toNumber: phone.phone,
       agentId: requireEnv("RETELL_OUTBOUND_AGENT_ID"),
-      dynamicVariables: { name, phone: phone.phone, email, summaryCase: summary, source: "Formulario", huecos_libres: await huecosLibresTexto() },
+      dynamicVariables: { name, phone: phone.phone, email, summaryCase: summary, source: "Formulario" },
     });
     return "called";
   } catch (error) {

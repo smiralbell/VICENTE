@@ -2,8 +2,11 @@ import { query } from "./db";
 import { requireEnv } from "./env";
 import { sendMail } from "./email";
 import { findLawyer, isSendableLawyerEmail, type Lawyer } from "./lawyers";
+import { nombreParaCorreo } from "./leadData";
+import { programarValoracion } from "./valoracion";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
+export const ASUNTO_DERIVACION = "DERIVACIÓN A ABOGADO";
 
 export type DerivarPayload = {
   lawyerName?: string;
@@ -62,7 +65,7 @@ function renderDerivarEmail(payload: DerivarPayload, lawyer: Lawyer | null): str
               ${notFound}
               <table width="100%" cellpadding="0" cellspacing="0" style="border-collapse:collapse; margin-bottom:24px;">
                 <tr><td colspan="2" style="padding:12px; background:#070b2a; color:#ffffff; font-weight:bold;">Datos del cliente</td></tr>
-                <tr><td ${LABEL_CELL}>Nombre</td><td ${VALUE_CELL}>${value(payload.clientName)}</td></tr>
+                <tr><td ${LABEL_CELL}>Nombre</td><td ${VALUE_CELL}>${value(nombreParaCorreo(payload.clientName ?? ""))}</td></tr>
                 <tr><td ${LABEL_CELL}>Teléfono</td><td ${VALUE_CELL}>${value(payload.clientPhone)}</td></tr>
                 <tr><td ${LABEL_CELL}>Email</td><td ${VALUE_CELL}>${value(payload.clientEmail)}</td></tr>
               </table>
@@ -98,6 +101,7 @@ export async function handleDerivar(payload: DerivarPayload): Promise<boolean> {
      ON CONFLICT (session_id) DO UPDATE SET name = COALESCE(NULLIF(EXCLUDED.name, ''), eliasymunozabogados_leads.name), phone = EXCLUDED.phone, email = COALESCE(NULLIF(EXCLUDED.email, ''), eliasymunozabogados_leads.email), summary = EXCLUDED.summary, source = EXCLUDED.source, status = EXCLUDED.status, fecha = EXCLUDED.fecha, modalidad = EXCLUDED.modalidad, gestion_estado = EXCLUDED.gestion_estado, cita_inicio = EXCLUDED.cita_inicio`,
     [sessionId, payload.clientName ?? "", payload.clientPhone ?? "", payload.clientEmail ?? "", payload.summaryCase ?? "", payload.source || "Llamada de voz"]
   );
+  programarValoracion(sessionId);
 
   // Solo al abogado derivado. Si no se puede identificar (o su correo no es válido), al aviso general del despacho.
   const lawyer = findLawyer(payload.lawyerName);
@@ -111,7 +115,7 @@ export async function handleDerivar(payload: DerivarPayload): Promise<boolean> {
   if (phone) {
     const { rows } = await query(
       `SELECT 1 FROM eliasymunozabogados_emails
-       WHERE asunto = 'DERIVACIÓN A ABOGADO' AND estado = 'enviado' AND destinatarios = $1
+       WHERE asunto = '${ASUNTO_DERIVACION}' AND estado = 'enviado' AND destinatarios = $1
          AND texto LIKE '%' || $2 || '%' AND created_at > NOW() - INTERVAL '10 minutes'
        LIMIT 1`,
       [to, phone]
@@ -121,7 +125,7 @@ export async function handleDerivar(payload: DerivarPayload): Promise<boolean> {
 
   await sendMail({
     to,
-    subject: "DERIVACIÓN A ABOGADO",
+    subject: ASUNTO_DERIVACION,
     html: renderDerivarEmail(payload, lawyer),
   });
   return true;

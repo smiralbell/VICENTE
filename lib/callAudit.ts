@@ -52,6 +52,11 @@ export type AuditResult = {
   problem: string | null;
   explanation: string;
   outcome: AuditOutcome | null;
+  // Para avisar al despacho si la persona cuelga antes de registrar la solicitud (desde el 11/12/2026).
+  caso_contado: boolean;
+  rechazo_consulta: boolean;
+  nombre_cliente: string | null;
+  resumen_caso: string | null;
 };
 
 // Las herramientas de Retell se identifican por su nombre. Si cambias el nombre
@@ -61,6 +66,10 @@ function isDerivationTool(name: string): boolean {
 }
 export function isAppointmentTool(name: string): boolean {
   return /agend|cita|consulta/i.test(name);
+}
+// Desde el 11/12/2026 la IA no agenda: registra la solicitud y un abogado llama. Cuenta como atender la petición de consulta.
+export function isRequestTool(name: string): boolean {
+  return /solicitud/i.test(name);
 }
 
 function transcriptToText(entries: TranscriptEntry[]): string {
@@ -101,7 +110,15 @@ export async function auditCall(input: AuditInput): Promise<AuditResult> {
     "\"fallo_real\": el cliente seguía dispuesto a continuar y el agente no hizo lo que tocaba (no usó la herramienta, se quedó callado, colgó, " +
     "repitió preguntas sin avanzar o confirmó algo sin herramienta); también es fallo_real si alguien, sea cliente o no, " +
     "pidió hablar con un abogado o con una persona del despacho y el agente no usó la herramienta de derivación ni agendó cita; " +
-    "\"sin_problema\": no pidió cita ni derivación, o se hizo todo).";
+    "\"sin_problema\": no pidió cita ni derivación, o se hizo todo), " +
+    // Claves añadidas el 11/12/2026: la IA ya no agenda, registra la solicitud y un abogado llama.
+    "caso_contado (boolean: el cliente explicó un asunto jurídico propio, aunque fuera en pocas palabras; false si solo saludó, se equivocó de número, " +
+    "ofrecía servicios o colaboraciones, o solo preguntó un dato general), " +
+    "rechazo_consulta (boolean: el cliente dijo expresamente que no quería la consulta o que no le llamara un abogado, por ejemplo por el precio), " +
+    "nombre_cliente (string o null: el nombre que dijo el cliente en la llamada, tal cual; null si no lo dijo), " +
+    "resumen_caso (string o null: resumen breve en español del caso que contó el cliente, sin datos de contacto; null si no contó ninguno). " +
+    "Nota: el agente ya no agenda citas con día y hora; registrar la solicitud de consulta (herramienta con «solicitud» en el nombre) " +
+    "cuenta como agendar a efectos de user_requested_appointment, used_appointment_tool y outcome.";
 
   const reply = await chatCompletion(requireEnv("OPENAI_CHAT_MODEL"), [
     { role: "system", content: instructions },
@@ -110,7 +127,7 @@ export async function auditCall(input: AuditInput): Promise<AuditResult> {
 
   const parsed = JSON.parse(reply.content ?? "{}") as Partial<AuditResult>;
   const derivationTool = input.toolNames.some(isDerivationTool) || parsed.used_derivation_tool === true;
-  const appointmentTool = input.toolNames.some(isAppointmentTool) || parsed.used_appointment_tool === true;
+  const appointmentTool = input.toolNames.some((name) => isAppointmentTool(name) || isRequestTool(name)) || parsed.used_appointment_tool === true;
 
   const result: AuditResult = {
     user_requested_derivation: parsed.user_requested_derivation === true,
@@ -123,6 +140,10 @@ export async function auditCall(input: AuditInput): Promise<AuditResult> {
     problem: parsed.problem ?? null,
     explanation: parsed.explanation ?? "",
     outcome: parseOutcome(parsed.outcome),
+    caso_contado: parsed.caso_contado === true,
+    rechazo_consulta: parsed.rechazo_consulta === true,
+    nombre_cliente: typeof parsed.nombre_cliente === "string" && parsed.nombre_cliente.trim() ? parsed.nombre_cliente.trim() : null,
+    resumen_caso: typeof parsed.resumen_caso === "string" && parsed.resumen_caso.trim() ? parsed.resumen_caso.trim() : null,
   };
 
   // Comprobación determinista: el modelo puede equivocarse con la lista de herramientas.

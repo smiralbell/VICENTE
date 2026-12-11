@@ -1,19 +1,15 @@
-import { alternativas, huecoOcupado } from "../huecos";
 import { reportIncident } from "../incidents";
 import { query } from "../db";
 import { requireEnv } from "../env";
-import { citasRecipients, sendMail } from "../email";
 import { chatCompletion, createEmbedding, type ToolDefinition } from "../openai";
 import { validatePhone } from "../phone";
 import { handleDerivar } from "../derivar";
-import { parseMadridLocal } from "../dateFormat";
-import { ASK_NAME, emailOrFromSummary, isRealName, knownContact, pickEmail, pickName } from "../leadData";
-import { anularCitaSolicitada, anularCitas, getCitasFuturas, sameTime, sendCitaModificadaEmail, withCitasLock, type CitaFutura } from "../citas";
-import { LEAD_EMAIL_TEMPLATE } from "./leadEmailTemplate";
+import { ASK_NAME, NAME_REFUSED, NOMBRE_MAX_INTENTOS, emailOrFromSummary, isRealName, knownContact, pickEmail, pickName } from "../leadData";
+import { anularCitaSolicitada } from "../citas";
+import { registrarSolicitud } from "../solicitud";
 import { TOOL_DESCRIPTIONS } from "./prompt";
 import { describeChatDatos, getChatDatos, saveChatDatos } from "./datos";
 
-const LEADS_TABLE = "eliasymunozabogados_leads";
 const VECTORS_TABLE = "eliasymunozabogados_vectors";
 // Fragmentos que recibe la IA en cada consulta a la base de conocimiento.
 export const RAG_TOP_K = 10;
@@ -59,25 +55,20 @@ export const CHAT_TOOLS: ToolDefinition[] = [
   {
     type: "function",
     function: {
-      name: "agendar_consulta",
-      description: TOOL_DESCRIPTIONS.agendar_consulta,
+      name: "registrar_solicitud",
+      description: TOOL_DESCRIPTIONS.registrar_solicitud,
       parameters: {
         type: "object",
         properties: {
-          name: { type: "string", description: "Nombre del cliente, o cadena vacía si no se conoce" },
+          name: {
+            type: "string",
+            description: `Nombre del cliente, o cadena vacía si no se conoce. Si después de pedírselo ${NOMBRE_MAX_INTENTOS} veces no quiere darlo, «${NAME_REFUSED}».`,
+          },
           phone: { type: "string", description: "Teléfono del cliente. Obligatorio." },
           email: { type: "string", description: "Email del cliente, o cadena vacía si no se conoce" },
-          summaryCase: { type: "string", description: "Resumen del caso con modalidad, día y hora" },
-          horario: { type: "string", description: "Fecha y hora exacta en formato dd/mm/aaaa hh:mm" },
-          modalidad: { type: "string", enum: ["videoconferencia", "presencial"] },
-          modifica_cita: {
-            type: "boolean",
-            description:
-              "true solo si el cliente quiere cambiar el día o la hora de una cita que ya tenía (la anterior se anula). " +
-              "false si es su primera cita o si quiere otra cita para hablar de otro asunto (se conservan las dos).",
-          },
+          summaryCase: { type: "string", description: "Resumen del caso con toda la información relevante para el abogado" },
         },
-        required: ["phone", "horario", "modalidad", "summaryCase"],
+        required: ["phone", "summaryCase"],
       },
     },
   },
@@ -87,7 +78,8 @@ export const CHAT_TOOLS: ToolDefinition[] = [
       name: "anular_cita",
       description:
         "Usa anular_cita cuando el cliente pida anular o cancelar una cita que ya tenía, sin pedir otra. " +
-        "Para cambiarla de día u hora no la uses: usa agendar_consulta con modifica_cita=true. Necesitas su teléfono y su nombre.",
+        "Si quiere cambiarla de día u hora no la uses: usa registrar_solicitud y di en summaryCase que quiere cambiar su cita; el despacho le llamará para acordar el nuevo día. " +
+        "Necesitas su teléfono y su nombre.",
       parameters: {
         type: "object",
         properties: {
@@ -105,7 +97,7 @@ export const CHAT_TOOLS: ToolDefinition[] = [
       name: "derivar_interno",
       description:
         "Usa derivar_interno cuando el cliente pida expresamente hablar con una persona o abogado del despacho y tengas al menos su nombre y su teléfono. " +
-        "Resume el caso en summaryCase. No la uses para pedir citas: para eso está agendar_consulta.",
+        "Resume el caso en summaryCase. No la uses para pedir una consulta: para eso está registrar_solicitud.",
       parameters: {
         type: "object",
         properties: {
@@ -196,30 +188,6 @@ export async function runSistemaRag(args: { query: string; category?: string }):
   return responderConFragmentos(args.query, fragmentos);
 }
 
-export type AgendarArgs = {
-  name?: string;
-  phone: string;
-  email?: string;
-  summaryCase: string;
-  horario: string;
-  modalidad: string;
-  source?: string;
-  // true si el cliente cambia la fecha de una cita que ya tenía; si no, es una cita nueva.
-  modificaCita?: boolean;
-};
-
-function renderLeadEmail(values: Record<string, string>): string {
-  return LEAD_EMAIL_TEMPLATE.replace(/\{\{\$json\.(\w+)\}\}/g, (_, key: string) => escapeHtml(values[key] ?? ""));
-}
-
-function escapeHtml(text: string): string {
-  return text
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;");
-}
-
 // Guarda lo que el cliente va diciendo. Solo guarda el teléfono si es válido.
 export async function runGuardarDatos(args: { name?: string; phone?: string; email?: string; motivo?: string }, sessionId: string): Promise<string> {
   const phone = args.phone ? validatePhone(args.phone) : null;
@@ -229,99 +197,22 @@ export async function runGuardarDatos(args: { name?: string; phone?: string; ema
   return args.phone && !validPhone ? `${now} El teléfono que ha dado no es válido: pídalo de forma natural.` : now;
 }
 
-export async function runAgendarConsulta(args: AgendarArgs, sessionId: string): Promise<string> {
-  // Lo que el cliente ya ha dado en la conversación rellena los campos que falten.
+// El cliente quiere que un abogado revise su caso: se registra la solicitud sin fecha (la IA ya no agenda).
+// Lo que el cliente ya ha dado en la conversación rellena los campos que falten.
+export async function runRegistrarSolicitud(
+  args: { name?: string; phone?: string; email?: string; summaryCase?: string },
+  sessionId: string
+): Promise<string> {
   const saved = await getChatDatos(sessionId);
-  const phone = validatePhone(args.phone || saved.phone);
-  if (!phone.valid || !phone.phone) {
-    return "Falta un teléfono de contacto válido. Pídelo de forma natural, por ejemplo: «¿Me indica un teléfono de contacto, por favor?». No hables de formatos ni de fallos.";
-  }
-  if (!args.horario) {
-    return "Falta la fecha y hora de la reunión. Pídela de forma natural antes de agendar.";
-  }
-  const when = parseMadridLocal(args.horario);
-  if (when && when.getTime() < Date.now()) {
-    return "Esa fecha ya ha pasado. Pide al usuario otra fecha futura de forma natural, sin mencionar errores.";
-  }
-  // Esa hora ya la tiene otra persona: no se agenda y se ofrecen horas libres.
-  if (when && (await huecoOcupado(when, phone.phone, sessionId))) {
-    const libres = await alternativas(when);
-    return `Esa hora ya está ocupada y la cita NO se ha agendado. Dile al usuario que a esa hora no queda hueco${libres ? ` y ofrécele dos de estas horas libres: ${libres}` : " y pídele otra hora"}. Cuando acepte una, vuelve a usar la herramienta. No hables de fallos.`;
-  }
-
-  // Lo que no rellene la IA se completa con lo que ya sabemos de esta persona (chat y leads con su teléfono, p. ej. el formulario).
-  const known = await knownContact(phone.phone);
-  const name = pickName(args.name, saved.name, known.name);
-  const email = pickEmail(emailOrFromSummary(args.email ?? "", args.summaryCase), saved.email, known.email);
-  // Sin nombre el despacho no sabe a quién recibe: se pide antes de agendar.
-  if (!isRealName(name)) {
-    return ASK_NAME;
-  }
-
-  const telefono = phone.phone;
-  const outcome = await withCitasLock(telefono, async (run) => {
-    const futuras = await getCitasFuturas(run, telefono, sessionId);
-
-    // La misma cita ya está guardada (Retell repite a veces la herramienta): no se duplica ni se avisa otra vez.
-    const sameMode = (cita: CitaFutura) => (cita.modalidad ?? "").trim().toLowerCase() === args.modalidad.trim().toLowerCase();
-    if (futuras.some((cita) => sameTime(cita, when) && sameMode(cita))) {
-      return { kind: "repetida" as const, otras: [] };
-    }
-
-    // Si cambia una cita que ya tenía, la anterior se anula; si es otra cita para otro asunto, se conservan las dos.
-    // Solo se anula cuando hay una única cita anterior: con varias no se sabe cuál cambiar y lo revisa el despacho.
-    const otras = futuras.filter((cita) => !sameTime(cita, when));
-    const kind = !args.modificaCita || otras.length === 0 ? "nueva" : otras.length === 1 ? "modificada" : "revisar";
-    if (kind === "modificada") {
-      await anularCitas(run, otras, args.horario);
-    }
-
-    // Cada lead guarda una sola cita: si la que se conserva está en este mismo lead, la nueva va en un lead aparte.
-    const keepsOwn = kind !== "modificada" && otras.some((cita) => cita.session_id === sessionId);
-    const targetSession = keepsOwn ? `${sessionId}#cita-${Date.now()}` : sessionId;
-    await run(
-      `INSERT INTO ${LEADS_TABLE} (session_id, name, phone, email, summary, source, status, fecha, modalidad, gestion_estado, cita_inicio)
-       VALUES ($1, $2, $3, $4, $5, $8, 'pending_contact', $6, $7, 'cita_pendiente', $9)
-       ON CONFLICT (session_id) DO UPDATE SET name = COALESCE(NULLIF(EXCLUDED.name, ''), eliasymunozabogados_leads.name), phone = EXCLUDED.phone, email = COALESCE(NULLIF(EXCLUDED.email, ''), eliasymunozabogados_leads.email), summary = EXCLUDED.summary, source = EXCLUDED.source, status = EXCLUDED.status, fecha = EXCLUDED.fecha, modalidad = EXCLUDED.modalidad, gestion_estado = EXCLUDED.gestion_estado, cita_inicio = EXCLUDED.cita_inicio`,
-      [targetSession, name, telefono, email, args.summaryCase, args.horario, args.modalidad, args.source ?? 'Web chat', when?.toISOString() ?? null]
-    );
-    return { kind, otras };
+  return registrarSolicitud({
+    name: pickName(args.name, saved.name),
+    phone: args.phone || saved.phone,
+    email: pickEmail(args.email, saved.email),
+    summaryCase: args.summaryCase || saved.motivo,
+    source: "Web chat",
+    canal: "chat",
+    sessionId,
   });
-
-  // Los correos van después de guardar: si el correo falla, la cita ya está bien guardada.
-  if (outcome.kind === "repetida") {
-    return "Consulta agendada. El despacho ya ha recibido el aviso.";
-  }
-  if (outcome.kind !== "nueva") {
-    await sendCitaModificadaEmail({
-      name,
-      phone: phone.phone,
-      email,
-      modalidad: args.modalidad,
-      antes: outcome.otras.map((cita) => cita.cita_inicio),
-      ahora: args.horario,
-      canal: args.source === "Llamada de voz" ? "por llamada" : "por el chat",
-      revisar: outcome.kind === "revisar",
-    });
-    return outcome.kind === "modificada"
-      ? "Cita modificada: la anterior queda anulada y el despacho ha recibido el aviso."
-      : "Nueva cita registrada. El despacho revisará cuál de sus citas anteriores hay que anular y se lo confirmará.";
-  }
-
-  await sendMail({
-    to: citasRecipients(),
-    subject: "NUEVO LEAD!!",
-    html: renderLeadEmail({
-      fecha: args.horario,
-      name,
-      email,
-      phone: phone.phone,
-      modalidad: args.modalidad,
-      summary: args.summaryCase,
-    }),
-  });
-
-  return "Consulta agendada. El despacho ha recibido el aviso.";
 }
 
 // El cliente pide en el chat anular su cita: se anula si está en el sistema y en cualquier caso se avisa al despacho.
@@ -388,19 +279,9 @@ export async function executeTool(name: string, rawArgs: string, sessionId: stri
     if (name === "sistema_rag") {
       return await runSistemaRag({ query: args.query ?? "", category: args.category });
     }
-    if (name === "agendar_consulta") {
-      return await runAgendarConsulta(
-        {
-          name: args.name,
-          phone: args.phone ?? "",
-          email: args.email,
-          summaryCase: args.summaryCase ?? "",
-          horario: args.horario ?? "",
-          modalidad: args.modalidad ?? "",
-          modificaCita: String(args.modifica_cita) === "true",
-        },
-        sessionId
-      );
+    // agendar_consulta ya no existe: si el modelo la usara, no se guarda ninguna cita y se registra la solicitud sin fecha.
+    if (name === "registrar_solicitud" || name === "agendar_consulta") {
+      return await runRegistrarSolicitud({ name: args.name, phone: args.phone, email: args.email, summaryCase: args.summaryCase }, sessionId);
     }
     if (name === "anular_cita") {
       return await runAnularCita({ name: args.name, phone: args.phone, email: args.email }, sessionId);

@@ -80,6 +80,13 @@ export type Lead = {
   gestion_estado: string | null;
   cita_inicio: Date | null;
   resumen_llamada?: string | null;
+  // Valoración del caso (sql/2026-12-11-lead-valoracion.sql). NULL en acepta = sin valorar / N/A.
+  caso_resumen: string | null;
+  caso_area: string | null;
+  ia_acepta: boolean | null;
+  ia_motivo: string | null;
+  despacho_acepta: boolean | null;
+  despacho_nota: string | null;
 };
 
 export type ChatMessage = {
@@ -97,6 +104,10 @@ export type SessionSummary = {
 const LEADS_TABLE = "eliasymunozabogados_leads";
 const CHAT_TABLE = "eliasymunozabogados_chat_histories";
 const TRANSCRIPTIONS_TABLE = "eliasmunozabogados_transcripciones";
+// Columnas que se leen de cada lead (las mismas en todas las consultas que devuelven Lead).
+const LEAD_COLUMNS =
+  "id, created_at, fecha, modalidad, name, email, phone, session_id, summary, source, status, call_attempts, gestion_estado, cita_inicio, resumen_llamada, " +
+  "caso_resumen, caso_area, ia_acepta, ia_motivo, despacho_acepta, despacho_nota";
 
 export type DashboardSettings = {
   offWorkOnly: boolean;
@@ -155,7 +166,7 @@ export async function getLeadsPaginated(
 ): Promise<{ leads: Lead[]; total: number }> {
   const offset = (page - 1) * pageSize;
   let countQuery = `SELECT COUNT(*)::int FROM ${LEADS_TABLE}`;
-  let dataQuery = `SELECT id, created_at, fecha, modalidad, name, email, phone, session_id, summary, source, status, call_attempts, gestion_estado, cita_inicio, resumen_llamada FROM ${LEADS_TABLE}`;
+  let dataQuery = `SELECT ${LEAD_COLUMNS} FROM ${LEADS_TABLE}`;
   const conditions: string[] = [];
   const params: (string | number)[] = [];
   let paramIndex = 1;
@@ -367,7 +378,7 @@ export async function getMessagesBySessionId(
 
 export async function getLeadById(id: number): Promise<Lead | null> {
   const { rows } = await query<Lead>(
-    `SELECT id, created_at, fecha, modalidad, name, email, phone, session_id, summary, source, status, call_attempts, gestion_estado, cita_inicio, resumen_llamada FROM ${LEADS_TABLE} WHERE id = $1`,
+    `SELECT ${LEAD_COLUMNS} FROM ${LEADS_TABLE} WHERE id = $1`,
     [id]
   );
   return rows[0] ?? null;
@@ -375,7 +386,7 @@ export async function getLeadById(id: number): Promise<Lead | null> {
 
 export async function getLeadByPhone(phone: string): Promise<Lead | null> {
   const { rows } = await query<Lead>(
-    `SELECT id, created_at, fecha, modalidad, name, email, phone, session_id, summary, source, status, call_attempts, gestion_estado, cita_inicio, resumen_llamada FROM ${LEADS_TABLE} WHERE phone = $1 ORDER BY created_at DESC LIMIT 1`,
+    `SELECT ${LEAD_COLUMNS} FROM ${LEADS_TABLE} WHERE phone = $1 ORDER BY created_at DESC LIMIT 1`,
     [phone]
   );
   return rows[0] ?? null;
@@ -385,7 +396,7 @@ export async function getLeadBySessionId(
   sessionId: string
 ): Promise<Lead | null> {
   const { rows } = await query<Lead>(
-    `SELECT id, created_at, fecha, modalidad, name, email, phone, session_id, summary, source, status, call_attempts, gestion_estado, cita_inicio, resumen_llamada FROM ${LEADS_TABLE} WHERE session_id = $1 LIMIT 1`,
+    `SELECT ${LEAD_COLUMNS} FROM ${LEADS_TABLE} WHERE session_id = $1 LIMIT 1`,
     [sessionId]
   );
   return rows[0] ?? null;
@@ -393,7 +404,7 @@ export async function getLeadBySessionId(
 
 export async function getRecentLeads(limit: number): Promise<Lead[]> {
   const { rows } = await query<Lead>(
-    `SELECT id, created_at, fecha, modalidad, name, email, phone, session_id, summary, source, status, call_attempts, gestion_estado, cita_inicio, resumen_llamada FROM ${LEADS_TABLE} ORDER BY created_at DESC LIMIT $1`,
+    `SELECT ${LEAD_COLUMNS} FROM ${LEADS_TABLE} ORDER BY created_at DESC LIMIT $1`,
     [limit]
   );
   return rows;
@@ -423,7 +434,7 @@ export async function getConversationSessionsWithLeadAndPreview(
   const sessionIds = sessions.map((s) => s.session_id);
   const placeholders = sessionIds.map((_, i) => `$${i + 1}`).join(", ");
   const { rows: leadsRows } = await query<Lead>(
-    `SELECT id, created_at, fecha, modalidad, name, email, phone, session_id, summary, source, status, call_attempts, gestion_estado, cita_inicio, resumen_llamada FROM ${LEADS_TABLE} WHERE session_id IN (${placeholders})`,
+    `SELECT ${LEAD_COLUMNS} FROM ${LEADS_TABLE} WHERE session_id IN (${placeholders})`,
     sessionIds
   );
   const leadBySession = new Map(leadsRows.map((l) => [l.session_id!, l]));

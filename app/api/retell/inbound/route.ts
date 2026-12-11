@@ -23,7 +23,7 @@ async function unattendedReason(): Promise<MotivoAviso | null> {
 
 // Variables vacías pero definidas: así el agente nunca ve un marcador sin sustituir.
 function emptyVariables(phone: string) {
-  return { call_inbound: { dynamic_variables: { name: "", phone, email: "", summaryCase: "", huecos_libres: "" } } };
+  return { call_inbound: { dynamic_variables: { name: "", phone, email: "", summaryCase: "" } } };
 }
 
 export async function POST(request: Request) {

@@ -132,9 +132,16 @@ type LeadRow = {
   summary: string | null;
   resumen_llamada: string | null;
   call_attempts: number | null;
+  caso_resumen: string | null;
+  caso_area: string | null;
+  ia_acepta: boolean | null;
+  ia_motivo: string | null;
+  despacho_acepta: boolean | null;
+  despacho_nota: string | null;
 };
 
-const LEAD_COLS = "id, created_at, name, phone, email, session_id, source, status, gestion_estado, cita_inicio, modalidad, summary, resumen_llamada, call_attempts";
+const LEAD_COLS = "id, created_at, name, phone, email, session_id, source, status, gestion_estado, cita_inicio, modalidad, summary, resumen_llamada, call_attempts, " +
+  "caso_resumen, caso_area, ia_acepta, ia_motivo, despacho_acepta, despacho_nota";
 
 function leadOut(lead: LeadRow, full = false) {
   return {
@@ -151,6 +158,12 @@ function leadOut(lead: LeadRow, full = false) {
     modalidad: lead.modalidad,
     intentos_llamada: lead.call_attempts,
     resumen: full ? lead.summary : lead.summary?.slice(0, 200) ?? null,
+    // Columnas «Caso», «Según la IA» y «Según el despacho» del panel (null = sin valorar / N/A).
+    caso: lead.caso_resumen,
+    tipo_de_derecho: lead.caso_area,
+    segun_la_ia: lead.ia_acepta,
+    segun_el_despacho: lead.despacho_acepta,
+    ...(full ? { motivo_ia: lead.ia_motivo, nota_despacho: lead.despacho_nota } : {}),
     ...(full ? { resumen_ultima_llamada: lead.resumen_llamada } : {}),
   };
 }

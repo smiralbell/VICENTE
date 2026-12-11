@@ -1,14 +1,16 @@
-import { huecosLibresTexto } from "./huecos";
 import { reportIncident } from "./incidents";
 import { query, transaction } from "./db";
 import { isSystemOn } from "./availability";
-import { auditCall, isAppointmentTool, type TranscriptEntry } from "./callAudit";
+import { auditCall, isAppointmentTool, type AuditResult, type TranscriptEntry } from "./callAudit";
 import { anularCitaSolicitada, anularCitas, getCitasFuturas, sameTime, sendCitaModificadaEmail, withCitasLock } from "./citas";
 import { formatMadrid, parseMadridLocal } from "./dateFormat";
 import { validatePhone } from "./phone";
 import { createPhoneCall } from "./retell";
 import { requireEnv } from "./env";
 import { sendAviso, type MotivoAviso } from "./avisos";
+import { programarValoracion } from "./valoracion";
+import { avisarLlamadaSinTerminar } from "./solicitud";
+import { pickName } from "./leadData";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
 const NOTAS_TABLE = "eliasymunozabogados_lead_notas";
@@ -100,7 +102,6 @@ async function retryOnceOrGiveUp(call: RetellCall, phone: string): Promise<void>
         email: lead?.email ?? "",
         summaryCase: lead?.summary ?? "",
         source: "Formulario",
-        huecos_libres: await huecosLibresTexto(),
       },
     });
   } catch (error) {
@@ -181,6 +182,8 @@ export async function handleRetellCallEvent(payload: RetellWebhookPayload): Prom
     }
 
     await saveTranscriptOnce(call, phone);
+    // Con el resumen y la transcripción ya guardados, la IA rellena «Caso» y «Según la IA» del lead (no espera).
+    programarValoracion(phone);
 
     // Doble confirmación: comprueba si el agente usó la herramienta que el cliente necesitaba.
     const entries = call.transcript_with_tool_calls ?? [];
@@ -191,24 +194,56 @@ export async function handleRetellCallEvent(payload: RetellWebhookPayload): Prom
     }
     if (entries.length) {
       const toolNames = Array.from(new Set(entries.filter((e) => e.role === "tool_call_invocation").map((e) => e.name ?? "").filter(Boolean)));
+      let audit: AuditResult | null = null;
       try {
-        const audit = await auditCall({ callId: call.call_id ?? "", phone, agentId: call.agent_id ?? "", transcript: entries, toolNames, disconnectionReason: call.disconnection_reason });
+        audit = await auditCall({ callId: call.call_id ?? "", phone, agentId: call.agent_id ?? "", transcript: entries, toolNames, disconnectionReason: call.disconnection_reason });
         const booked = bookedInCall(entries, phone);
         if (audit.cancelled_booking_in_call && booked.length) {
           // Agendó y en la misma llamada dijo que no la quería: se anula la que se acaba de agendar, no otras que tuviera.
           await applyCitaAnulada(call, booked[booked.length - 1].phone, booked.map((b) => b.when));
         } else if (audit.user_requested_appointment_change && booked.length) {
           await applyCitaModificada(entries, phone);
-        } else if ((audit.user_requested_appointment_cancel || audit.user_requested_appointment_change) && !booked.length) {
+        } else if (!booked.length && (audit.user_requested_appointment_cancel || (audit.user_requested_appointment_change && !seAvisoEnLlamada(entries)))) {
           // Anulación sin cita nueva (o «posponer» sin fecha nueva): no hay herramienta en Retell, se detecta aquí y se avisa al despacho.
+          // Desde el 11/12/2026, un cambio de cita se registra como solicitud («CAMBIO DE CITA: …») y el despacho llama para
+          // acordar el nuevo día: la cita que tenía se mantiene hasta entonces.
           await applyCitaAnulada(call, phone);
         }
       } catch (error) {
         reportIncident("callFlows", error);
         // Un fallo en la auditoría no debe afectar al resto del evento.
       }
+      // Aparte: si falla la gestión de la cita, el despacho tiene que enterarse igualmente de que la persona colgó.
+      if (audit) {
+        try {
+          await avisarSiColgoAntes(call, phone, entries, audit);
+        } catch (error) {
+          reportIncident("callFlows", error);
+        }
+      }
     }
   }
+}
+
+// Textos con los que responden las herramientas cuando el despacho ya quedó avisado en la llamada (solicitud, derivación o cita).
+// Sin anclar: Retell puede guardar la respuesta entera en JSON ({"result": "..."}).
+const AVISO_YA_DADO = /Solicitud registrada|Caso derivado al despacho|Ya se avisó al despacho|Consulta agendada|Cita modificada|Nueva cita registrada/i;
+
+function seAvisoEnLlamada(entries: TranscriptEntry[]): boolean {
+  return entries.some((e) => e.role === "tool_call_result" && AVISO_YA_DADO.test(e.content ?? ""));
+}
+
+// La persona contó su caso y colgó antes de que se registrara la solicitud (p. ej. sin dar el nombre):
+// el despacho recibe igualmente el correo, con el teléfono y lo que contó. No se avisa si dijo que no quería la consulta.
+async function avisarSiColgoAntes(call: RetellCall, phone: string, entries: TranscriptEntry[], audit: AuditResult): Promise<void> {
+  if (!audit.caso_contado || audit.rechazo_consulta || seAvisoEnLlamada(entries)) return;
+  const dyn = call.retell_llm_dynamic_variables ?? {};
+  await avisarLlamadaSinTerminar({
+    name: pickName(audit.nombre_cliente ?? "", dyn.name ?? ""),
+    phone,
+    email: dyn.email ?? "",
+    resumen: audit.resumen_caso || call.call_analysis?.call_summary || "",
+  });
 }
 
 type AgendarToolArgs = { name?: string; phone?: string; email?: string; horario?: string; consultation_day_time?: string; modalidad?: string };
@@ -391,7 +426,6 @@ export async function handleInboundCall(payload: InboundPayload) {
         phone: fromNumber,
         email: lead.email ?? "",
         summaryCase: lead.summary ?? "",
-        huecos_libres: await huecosLibresTexto(),
       },
     },
   };

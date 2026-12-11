@@ -33,6 +33,8 @@ const TEXTO_DE_SIEMPRE_CITA = "El cliente pidió cita y el agente no usó la her
 const TEXTO_INACTIVIDAD =
   "La llamada se cortó por inactividad: el agente dejó de responder o el cliente se quedó en silencio.";
 const TRES_CAMPOS_CORREOS = ["user_requested_appointment_change", "user_requested_appointment_cancel", "cancelled_booking_in_call"];
+// Campos añadidos el 11/12/2026 (aviso de llamada sin terminar). Con una respuesta que no los trae, valen esto.
+const CAMPOS_NUEVOS_VACIOS = { caso_contado: false, rechazo_consulta: false, nombre_cliente: null, resumen_caso: null };
 const OUTCOMES = ["cliente_desistio", "comportamiento_esperado", "fallo_real", "sin_problema", "otro", undefined];
 
 // Diálogos inventados, sin datos de clientes reales.
@@ -179,7 +181,7 @@ test("4. sin outcome: mismo resultado y mismo INSERT que el código original", a
   ];
   for (const respuesta of casos) {
     const { antes, ahora } = await auditarConLasDos(respuesta, DIALOGO_FALLO);
-    assert.deepEqual(ahora.result, { ...antes.result, outcome: null }, `resultado distinto con ${respuesta}`);
+    assert.deepEqual(ahora.result, { ...antes.result, outcome: null, ...CAMPOS_NUEVOS_VACIOS }, `resultado distinto con ${respuesta}`);
     assert.deepEqual(ahora.queries, antes.queries, `INSERT distinto con ${respuesta}`);
   }
 });
@@ -188,7 +190,7 @@ test("5. outcome inventado o con otro formato: se trata como null (igual que el 
   for (const outcome of ["otro", "Cliente_Desistio", "cliente desistio", "", 3, true, ["sin_problema"], { a: 1 }, "toString", "__proto__"]) {
     const { antes, ahora } = await auditarConLasDos(modelo({ user_requested_appointment: true, outcome }), DIALOGO_PRECIO);
     assert.equal(ahora.result.outcome, null, `outcome ${JSON.stringify(outcome)} no debería aceptarse`);
-    assert.deepEqual(ahora.result, { ...antes.result, outcome: null });
+    assert.deepEqual(ahora.result, { ...antes.result, outcome: null, ...CAMPOS_NUEVOS_VACIOS });
     assert.deepEqual(ahora.queries, antes.queries);
   }
 });
@@ -316,7 +318,7 @@ test("el INSERT usa las mismas columnas y solo cambian problem y explanation", a
   assert.equal(b[8], "[Cliente desistió] Lo pensará.", "$9 explanation");
 });
 
-test("las instrucciones al modelo solo añaden outcome al final; el resto es idéntico", async () => {
+test("las instrucciones al modelo solo añaden claves al final (outcome y las del 11/12/2026); el resto es idéntico", async () => {
   const { antes, ahora } = await auditarConLasDos(modelo({}), DIALOGO_PRECIO);
   const promptAntes = antes.mensajes[0][0].content;
   const promptAhora = ahora.mensajes[0][0].content;
@@ -326,5 +328,29 @@ test("las instrucciones al modelo solo añaden outcome al final; el resto es id�
   for (const valor of ["cliente_desistio", "comportamiento_esperado", "fallo_real", "sin_problema"]) {
     assert.ok(promptAhora.includes(`"${valor}"`), `falta ${valor} en las instrucciones`);
   }
+  for (const clave of ["caso_contado (", "rechazo_consulta (", "nombre_cliente (", "resumen_caso ("]) {
+    assert.ok(promptAhora.indexOf(clave) > promptAhora.indexOf(", outcome ("), `falta ${clave} después de outcome`);
+  }
   assert.deepEqual(ahora.mensajes[0][1], antes.mensajes[0][1], "el mensaje con la transcripción ha cambiado");
+});
+
+test("claves del 11/12/2026: se leen con tipo estricto y el nombre y el resumen se recortan", async () => {
+  const { ahora } = await auditarConLasDos(
+    modelo({ caso_contado: true, rechazo_consulta: "true", nombre_cliente: "  Persona Inventada  ", resumen_caso: "   " }),
+    DIALOGO_PRECIO
+  );
+  assert.equal(ahora.result.caso_contado, true);
+  assert.equal(ahora.result.rechazo_consulta, false, "solo true booleano cuenta");
+  assert.equal(ahora.result.nombre_cliente, "Persona Inventada");
+  assert.equal(ahora.result.resumen_caso, null, "un resumen vacío es null");
+});
+
+test("registrar la solicitud cuenta como herramienta de cita: sin problem aunque el modelo diga que no la usó", async () => {
+  const { ahora } = await auditarConLasDos(
+    modelo({ user_requested_appointment: true, used_appointment_tool: false }),
+    DIALOGO_NO_CLIENTE,
+    ["registrar_solicitud"]
+  );
+  assert.equal(ahora.result.used_appointment_tool, true);
+  assert.equal(ahora.result.problem, null);
 });

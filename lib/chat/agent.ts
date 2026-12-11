@@ -1,4 +1,3 @@
-import { huecosLibresTexto } from "../huecos";
 import { requireEnv } from "../env";
 import { chatCompletion, type ChatMessage } from "../openai";
 import { loadHistory, saveTurn } from "./memory";
@@ -24,28 +23,10 @@ function spanishNow(): string {
   return `${get("weekday")} ${get("day")} de ${get("month")} y son las ${get("hour")}:${get("minute")}`;
 }
 
-// Próximos 14 días con su fecha exacta, para no inventar el día de la semana ni el número.
-function nextDaysReference(): string {
-  const format = new Intl.DateTimeFormat("es-ES", {
-    timeZone: "Europe/Madrid",
-    weekday: "long",
-    day: "2-digit",
-    month: "2-digit",
-    year: "numeric",
-  });
-  const days: string[] = [];
-  for (let i = 0; i < 14; i++) {
-    days.push(format.format(new Date(Date.now() + i * 24 * 60 * 60 * 1000)));
-  }
-  return days.join("; ");
-}
-
-function buildSystemPrompt(datosCliente: string, huecos: string): string {
+// La IA ya no agenda (desde el 11/12/2026): no recibe horas libres ni el calendario para registrar citas.
+export function buildSystemPrompt(datosCliente: string): string {
   const prompt = AGENT_SYSTEM_PROMPT.replace(/\{\{FECHA\}\}/g, spanishNow());
-  const libres = huecos
-    ? `\n\nHoras libres para citas (proponga solo de estas; si el usuario pide otra, se comprueba al agendar): ${huecos}.`
-    : "";
-  return `${prompt}\n\n${datosCliente}\n\nCalendario de referencia (use estas fechas exactas al registrar una cita): ${nextDaysReference()}.${libres}`;
+  return `${prompt}\n\n${datosCliente}`;
 }
 
 export const AI_DISCLOSURE = "Le atiende el asistente virtual de inteligencia artificial de G. Elías y Muñoz Abogados.";
@@ -64,7 +45,7 @@ export async function runChatTurn(sessionId: string, userText: string): Promise<
   if (Object.values(found).some(Boolean)) await saveChatDatos(sessionId, found);
   const datosCliente = describeChatDatos(await getChatDatos(sessionId));
   const messages: ChatMessage[] = [
-    { role: "system", content: buildSystemPrompt(datosCliente, await huecosLibresTexto()) },
+    { role: "system", content: buildSystemPrompt(datosCliente) },
     ...history,
     { role: "user", content: userText },
   ];
