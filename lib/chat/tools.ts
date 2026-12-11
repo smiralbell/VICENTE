@@ -12,6 +12,7 @@ import { anularCitaSolicitada, anularCitas, getCitasFuturas, sameTime, sendCitaM
 import { LEAD_EMAIL_TEMPLATE } from "./leadEmailTemplate";
 import { TOOL_DESCRIPTIONS } from "./prompt";
 import { describeChatDatos, getChatDatos, saveChatDatos } from "./datos";
+import { programarValoracion } from "../valoracion";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
 const VECTORS_TABLE = "eliasymunozabogados_vectors";
@@ -265,7 +266,7 @@ export async function runAgendarConsulta(args: AgendarArgs, sessionId: string): 
     // La misma cita ya está guardada (Retell repite a veces la herramienta): no se duplica ni se avisa otra vez.
     const sameMode = (cita: CitaFutura) => (cita.modalidad ?? "").trim().toLowerCase() === args.modalidad.trim().toLowerCase();
     if (futuras.some((cita) => sameTime(cita, when) && sameMode(cita))) {
-      return { kind: "repetida" as const, otras: [] };
+      return { kind: "repetida" as const, otras: [], targetSession: "" };
     }
 
     // Si cambia una cita que ya tenía, la anterior se anula; si es otra cita para otro asunto, se conservan las dos.
@@ -285,8 +286,9 @@ export async function runAgendarConsulta(args: AgendarArgs, sessionId: string): 
        ON CONFLICT (session_id) DO UPDATE SET name = COALESCE(NULLIF(EXCLUDED.name, ''), eliasymunozabogados_leads.name), phone = EXCLUDED.phone, email = COALESCE(NULLIF(EXCLUDED.email, ''), eliasymunozabogados_leads.email), summary = EXCLUDED.summary, source = EXCLUDED.source, status = EXCLUDED.status, fecha = EXCLUDED.fecha, modalidad = EXCLUDED.modalidad, gestion_estado = EXCLUDED.gestion_estado, cita_inicio = EXCLUDED.cita_inicio`,
       [targetSession, name, telefono, email, args.summaryCase, args.horario, args.modalidad, args.source ?? 'Web chat', when?.toISOString() ?? null]
     );
-    return { kind, otras };
+    return { kind, otras, targetSession };
   });
+  if (outcome.targetSession) programarValoracion(outcome.targetSession);
 
   // Los correos van después de guardar: si el correo falla, la cita ya está bien guardada.
   if (outcome.kind === "repetida") {

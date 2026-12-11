@@ -65,8 +65,16 @@ El dashboard **solo lee** esta tabla. No crea ni edita leads desde la UI.
 | `source` | `VARCHAR` / texto o `NULL` | Origen del lead (ej. `formulario`, `web chat`) | Decide la navegación: formulario → Transcripciones; web chat → Conversaciones |
 | `status` | texto o `NULL` | Estado del lead (ej. `pending_contact`, `contacted`) | Pill de estado en la UI (“Pendiente”, “Contactado”…) |
 | `call_attempts` | entero o `NULL` | Número de intentos de llamada | Columna “Intentos” en Leads |
-| `fecha` | fecha/hora o texto o `NULL` | Horario de reunión / cita acordada | Columna “Horario reunión”. También se usa para elegir la mejor transcripción o sesión cuando hay varios candidatos |
-| `modalidad` | texto o `NULL` | Cómo será la reunión (`videoconferencia`, `presencial`…) | Pill “Modalidad” en Leads y en la ficha del lead |
+| `fecha` | fecha/hora o texto o `NULL` | Horario de reunión / cita acordada | Se ve en la ficha del lead (la tabla de Leads ya no lo enseña). También se usa para elegir la mejor transcripción o sesión cuando hay varios candidatos |
+| `modalidad` | texto o `NULL` | Cómo será la reunión (`videoconferencia`, `presencial`…) | Pill “Modalidad” en la ficha del lead (la tabla de Leads ya no la enseña) |
+| `caso_resumen` | `TEXT` o `NULL` | Una frase que resume el caso (la escribe la IA) | Columna “Caso” en Leads. Desde el 11/12/2026 (`sql/2026-12-11-lead-valoracion.sql`) |
+| `caso_area` | `TEXT` o `NULL` | Tipo de derecho del caso (lo elige la IA) | Segunda línea de la columna “Caso” |
+| `ia_acepta` | `BOOLEAN` o `NULL` | Si la IA cree que el despacho puede llevar el caso. `NULL` = sin valorar o sin caso | Columna “Según la IA” (Sí / No / —) |
+| `ia_motivo` | `TEXT` o `NULL` | Por qué la IA dice Sí o No | Tooltip de “Según la IA” |
+| `ia_valorado_at` | `TIMESTAMPTZ` o `NULL` | Cuándo valoró la IA el lead. `NULL` = pendiente | La tarea del histórico valora los que están a `NULL` |
+| `despacho_acepta` | `BOOLEAN` o `NULL` | Si el despacho acepta el caso. `NULL` = N/A | Columna “Según el despacho”. La edita el despacho en el panel |
+| `despacho_nota` | `TEXT` o `NULL` | Nota opcional del despacho (máx. 500 caracteres) | Botón “Nota” de “Según el despacho” |
+| `despacho_valorado_at` | `TIMESTAMPTZ` o `NULL` | Cuándo marcó el despacho Sí o No | Registro; se borra al volver a N/A |
 
 ### Notas de uso en el dashboard
 

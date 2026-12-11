@@ -9,7 +9,10 @@ import type { LeadWithNavigation } from "@/lib/leadNavigation";
 import { getLeadNavigationPath } from "@/lib/leadNavigation";
 import { getLeadEstado, getOriginPill, hasAppointment, type LeadFilters } from "@/lib/leadFilters";
 import GestionSelect from "./GestionSelect";
+import ValoracionDespachoSelect from "./ValoracionDespachoSelect";
+import InfoTip from "@/components/InfoTip";
 import { formatMadrid } from "@/lib/dateFormat";
+import { AYUDA_COLUMNAS, pillIa } from "@/lib/valoracionUi";
 
 function parseDate(value: Date | string | null | undefined): Date | null {
   if (!value) return null;
@@ -44,44 +47,41 @@ function formatDate(d: Date | string | null | undefined) {
   return formatMadrid(date);
 }
 
-const COLUMNS: { key: LeadSortField | null; label: string }[] = [
+// width: ancho fijo de la columna (la tabla es table-fixed). info: ayuda del icono (i).
+const COLUMNS: { key: LeadSortField | null; label: string; width?: string; info?: string }[] = [
   { key: "name", label: "Nombre" },
   { key: null, label: "Teléfono" },
+  { key: null, label: "Caso", width: "w-[200px]", info: AYUDA_COLUMNAS.caso },
+  { key: null, label: "Según la IA", width: "w-[96px]", info: AYUDA_COLUMNAS.ia },
+  { key: null, label: "Según el despacho", width: "w-[140px]", info: AYUDA_COLUMNAS.despacho },
   { key: null, label: "Origen" },
   { key: null, label: "Estado" },
-  { key: null, label: "Gestión" },
-  { key: null, label: "Horario reunión" },
-  { key: null, label: "Modalidad" },
-  { key: "created_at", label: "Creado" },
+  { key: null, label: "Gestión", width: "w-[210px]" },
+  { key: "created_at", label: "Creado", width: "w-[125px]" },
 ];
 
-function horarioOf(lead: LeadWithNavigation) {
-  return lead.cita_inicio ? formatMadrid(lead.cita_inicio) : formatDate(lead.fecha);
+// Celda «Caso»: la frase de la IA y, debajo, el tipo de derecho.
+function CasoCell({ lead }: { lead: LeadWithNavigation }) {
+  if (!lead.caso_resumen) return <span className="text-paper-muted">—</span>;
+  return (
+    <div className="min-w-0" title={lead.caso_resumen}>
+      <p className="line-clamp-2 text-paper-ink">{lead.caso_resumen}</p>
+      {lead.caso_area && <p className="mt-0.5 truncate text-[11px] text-paper-muted">{lead.caso_area}</p>}
+    </div>
+  );
 }
 
-function getModalidadPill(modalidad: string | null) {
-  if (!modalidad) {
-    return { label: "—", className: "bg-paper-border text-paper-muted" };
-  }
-
-  const normalized = modalidad.trim().toLowerCase();
-  if (normalized === "videoconferencia") {
-    return {
-      label: "Videoconferencia",
-      className: "bg-sky-100 text-sky-800 border border-sky-200",
-    };
-  }
-  if (normalized === "presencial") {
-    return {
-      label: "Presencial",
-      className: "bg-violet-100 text-violet-800 border border-violet-200",
-    };
-  }
-
-  return {
-    label: modalidad,
-    className: "bg-paper-border text-paper-muted",
-  };
+// Celda «Según la IA»: Sí / No, con el motivo al pasar el ratón.
+function IaPill({ lead }: { lead: LeadWithNavigation }) {
+  const pill = pillIa(lead.ia_acepta);
+  return (
+    <span
+      title={lead.ia_motivo ?? undefined}
+      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${pill.className}`}
+    >
+      {pill.label}
+    </span>
+  );
 }
 
 function buildSortUrl(
@@ -173,11 +173,11 @@ export default function LeadsTable({
       {/* Vista móvil: cards */}
       <div className="space-y-3 md:hidden">
         {leads.map((lead) => (
+          <div key={lead.id} className="overflow-hidden rounded-xl border border-paper-border bg-paper-card shadow-sm">
           <button
-            key={lead.id}
             type="button"
             onClick={() => handleRowClick(lead)}
-            className="w-full rounded-xl border border-paper-border bg-paper-card p-4 text-left shadow-sm transition-colors hover:bg-brand-subtle/50 active:bg-brand-subtle focus:outline-none focus:ring-2 focus:ring-brand focus:ring-offset-2"
+            className="w-full p-4 text-left transition-colors hover:bg-brand-subtle/50 active:bg-brand-subtle focus:outline-none focus:ring-2 focus:ring-inset focus:ring-brand"
           >
             <div className="flex items-start justify-between gap-3">
               <div className="min-w-0">
@@ -211,35 +211,41 @@ export default function LeadsTable({
                   </span>
                 );
               })()}
-              <span>Reunión: {horarioOf(lead)}</span>
-              {(() => {
-                const pill = getModalidadPill(lead.modalidad);
-                return (
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${pill.className}`}
-                  >
-                    {pill.label}
-                  </span>
-                );
-              })()}
               <span>{formatDate(lead.created_at)}</span>
             </div>
-            {lead.summary && (
-              <p className="mt-2 line-clamp-2 text-sm text-paper-muted">{lead.summary}</p>
+            {lead.caso_resumen ? (
+              <div className="mt-3 text-sm">
+                <CasoCell lead={lead} />
+              </div>
+            ) : (
+              lead.summary && <p className="mt-2 line-clamp-2 text-sm text-paper-muted">{lead.summary}</p>
             )}
           </button>
+          <div className="flex flex-wrap items-start gap-x-4 gap-y-2 border-t border-paper-border px-4 py-3 text-xs text-paper-muted">
+            <div className="flex items-center gap-1.5">
+              <span>Según la IA</span>
+              <InfoTip text={AYUDA_COLUMNAS.ia} label="Ayuda: Según la IA" />
+              <IaPill lead={lead} />
+            </div>
+            <div className="flex min-w-0 items-start gap-1.5">
+              <span className="pt-1.5">Según el despacho</span>
+              <span className="pt-1.5"><InfoTip text={AYUDA_COLUMNAS.despacho} label="Ayuda: Según el despacho" /></span>
+              <ValoracionDespachoSelect leadId={lead.id} acepta={lead.despacho_acepta} nota={lead.despacho_nota} compact />
+            </div>
+          </div>
+          </div>
         ))}
       </div>
 
       {/* Vista escritorio: tabla */}
       <div className="overflow-x-auto max-md:hidden">
-      <table className="w-full table-fixed" role="grid">
+      <table className="w-full min-w-[1180px] table-fixed" role="grid">
         <thead>
           <tr className="border-b border-paper-border">
-            {COLUMNS.map(({ key, label }, i) => (
+            {COLUMNS.map(({ key, label, width, info }, i) => (
               <th
                 key={key ?? i}
-                className={`py-2.5 text-left text-[11px] font-medium tracking-wide text-paper-muted lg:py-3 lg:text-xs ${
+                className={`${width ?? ""} py-2.5 text-left text-[11px] font-medium tracking-wide text-paper-muted lg:py-3 lg:text-xs ${
                   label === "Resumen"
                     ? "max-w-[160px] px-2 lg:max-w-[200px] lg:px-3"
                     : "px-2 lg:px-3"
@@ -265,6 +271,11 @@ export default function LeadsTable({
                       </span>
                     )}
                   </Link>
+                ) : info ? (
+                  <span className="inline-flex items-center gap-1.5">
+                    {label}
+                    <InfoTip text={info} label={`Ayuda: ${label}`} />
+                  </span>
                 ) : (
                   label
                 )}
@@ -287,11 +298,20 @@ export default function LeadsTable({
               }}
               className="cursor-pointer border-b border-paper-border transition-colors hover:bg-brand-subtle/50 focus:outline-none focus:ring-2 focus:ring-brand focus:ring-inset"
             >
-              <td className="truncate py-2.5 px-2 text-xs font-medium text-paper-ink lg:py-3 lg:px-3 lg:text-sm">
-                {lead.name}
+              <td title={lead.name} className="break-words py-2.5 px-2 text-xs font-medium text-paper-ink lg:py-3 lg:px-3 lg:text-sm">
+                <span className="line-clamp-2">{lead.name}</span>
               </td>
               <td className="truncate py-2.5 px-2 text-xs text-paper-inkLight lg:py-3 lg:px-3 lg:text-sm">
                 {lead.phone ?? "—"}
+              </td>
+              <td className="py-2.5 px-2 text-xs lg:py-3 lg:px-3 lg:text-sm">
+                <CasoCell lead={lead} />
+              </td>
+              <td className="py-2.5 px-2 lg:py-3 lg:px-3">
+                <IaPill lead={lead} />
+              </td>
+              <td className="min-w-0 py-2.5 px-2 text-xs lg:py-3 lg:px-3 lg:text-sm">
+                <ValoracionDespachoSelect leadId={lead.id} acepta={lead.despacho_acepta} nota={lead.despacho_nota} compact />
               </td>
               <td className="py-2.5 px-2 lg:py-3 lg:px-3">
                 {(() => {
@@ -317,21 +337,6 @@ export default function LeadsTable({
               </td>
               <td className="min-w-0 overflow-hidden py-2.5 px-2 text-xs lg:py-3 lg:px-3 lg:text-sm">
                 <GestionSelect leadId={lead.id} value={lead.gestion_estado} hasAppointment={hasAppointment(lead)} compact />
-              </td>
-              <td className="whitespace-nowrap py-2.5 px-2 text-[11px] text-paper-muted lg:py-3 lg:px-3 lg:text-xs">
-                {horarioOf(lead)}
-              </td>
-              <td className="py-2.5 px-2 text-xs text-paper-muted lg:py-3 lg:px-3 lg:text-sm">
-                {(() => {
-                  const pill = getModalidadPill(lead.modalidad);
-                  return (
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${pill.className}`}
-                    >
-                      {pill.label}
-                    </span>
-                  );
-                })()}
               </td>
               <td className="whitespace-nowrap py-2.5 px-2 text-[11px] text-paper-muted lg:py-3 lg:px-3 lg:text-xs">
                 {formatDate(lead.created_at)}

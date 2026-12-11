@@ -9,6 +9,7 @@ import { validatePhone } from "./phone";
 import { createPhoneCall } from "./retell";
 import { requireEnv } from "./env";
 import { sendAviso, type MotivoAviso } from "./avisos";
+import { programarValoracion } from "./valoracion";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
 const NOTAS_TABLE = "eliasymunozabogados_lead_notas";
@@ -181,6 +182,8 @@ export async function handleRetellCallEvent(payload: RetellWebhookPayload): Prom
     }
 
     await saveTranscriptOnce(call, phone);
+    // La IA rellena «Caso» y «Según la IA» con la transcripción ya guardada (no espera).
+    programarValoracion(phone);
 
     // Doble confirmación: comprueba si el agente usó la herramienta que el cliente necesitaba.
     const entries = call.transcript_with_tool_calls ?? [];
