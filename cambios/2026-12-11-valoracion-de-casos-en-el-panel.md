@@ -24,7 +24,8 @@ La tabla solo enseñaba el nombre, el teléfono, el origen, el estado, la gesti�
 - Si no hay nada que valorar (por ejemplo, una llamada sin conversación), las dos columnas quedan con «—».
 - «Según el despacho» se guarda al momento. Volver a N/A borra la nota.
 - La IA nunca toca «Según el despacho», y el despacho no cambia lo que dijo la IA.
-- En el móvil, los tres datos salen en la tarjeta de cada lead.
+- Para que todo quepa sin cortar el nombre en una pantalla normal, la tabla ya no enseña el horario de la reunión ni la modalidad. Los dos siguen en la ficha de cada lead y en el calendario. El nombre largo ocupa dos líneas en vez de cortarse.
+- En el móvil, los tres datos salen en la tarjeta de cada lead (y la tarjeta ya no repite el horario ni la modalidad).
 - El MCP de socios también los devuelve en `listar_leads` y `ver_lead`.
 - Las columnas nuevas de la base de datos se crean con `sql/2026-12-11-lead-valoracion.sql`, que hay que ejecutar antes de desplegar.
 

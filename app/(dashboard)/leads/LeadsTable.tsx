@@ -51,15 +51,13 @@ function formatDate(d: Date | string | null | undefined) {
 const COLUMNS: { key: LeadSortField | null; label: string; width?: string; info?: string }[] = [
   { key: "name", label: "Nombre" },
   { key: null, label: "Teléfono" },
-  { key: null, label: "Caso", width: "w-[220px] lg:w-[260px]", info: AYUDA_COLUMNAS.caso },
+  { key: null, label: "Caso", width: "w-[200px]", info: AYUDA_COLUMNAS.caso },
   { key: null, label: "Según la IA", width: "w-[96px]", info: AYUDA_COLUMNAS.ia },
-  { key: null, label: "Según el despacho", width: "w-[150px]", info: AYUDA_COLUMNAS.despacho },
+  { key: null, label: "Según el despacho", width: "w-[140px]", info: AYUDA_COLUMNAS.despacho },
   { key: null, label: "Origen" },
   { key: null, label: "Estado" },
-  { key: null, label: "Gestión" },
-  { key: null, label: "Horario reunión" },
-  { key: null, label: "Modalidad" },
-  { key: "created_at", label: "Creado" },
+  { key: null, label: "Gestión", width: "w-[210px]" },
+  { key: "created_at", label: "Creado", width: "w-[125px]" },
 ];
 
 // Celda «Caso»: la frase de la IA y, debajo, el tipo de derecho.
@@ -84,35 +82,6 @@ function IaPill({ lead }: { lead: LeadWithNavigation }) {
       {pill.label}
     </span>
   );
-}
-
-function horarioOf(lead: LeadWithNavigation) {
-  return lead.cita_inicio ? formatMadrid(lead.cita_inicio) : formatDate(lead.fecha);
-}
-
-function getModalidadPill(modalidad: string | null) {
-  if (!modalidad) {
-    return { label: "—", className: "bg-paper-border text-paper-muted" };
-  }
-
-  const normalized = modalidad.trim().toLowerCase();
-  if (normalized === "videoconferencia") {
-    return {
-      label: "Videoconferencia",
-      className: "bg-sky-100 text-sky-800 border border-sky-200",
-    };
-  }
-  if (normalized === "presencial") {
-    return {
-      label: "Presencial",
-      className: "bg-violet-100 text-violet-800 border border-violet-200",
-    };
-  }
-
-  return {
-    label: modalidad,
-    className: "bg-paper-border text-paper-muted",
-  };
 }
 
 function buildSortUrl(
@@ -242,17 +211,6 @@ export default function LeadsTable({
                   </span>
                 );
               })()}
-              <span>Reunión: {horarioOf(lead)}</span>
-              {(() => {
-                const pill = getModalidadPill(lead.modalidad);
-                return (
-                  <span
-                    className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${pill.className}`}
-                  >
-                    {pill.label}
-                  </span>
-                );
-              })()}
               <span>{formatDate(lead.created_at)}</span>
             </div>
             {lead.caso_resumen ? (
@@ -340,8 +298,8 @@ export default function LeadsTable({
               }}
               className="cursor-pointer border-b border-paper-border transition-colors hover:bg-brand-subtle/50 focus:outline-none focus:ring-2 focus:ring-brand focus:ring-inset"
             >
-              <td className="truncate py-2.5 px-2 text-xs font-medium text-paper-ink lg:py-3 lg:px-3 lg:text-sm">
-                {lead.name}
+              <td title={lead.name} className="break-words py-2.5 px-2 text-xs font-medium text-paper-ink lg:py-3 lg:px-3 lg:text-sm">
+                <span className="line-clamp-2">{lead.name}</span>
               </td>
               <td className="truncate py-2.5 px-2 text-xs text-paper-inkLight lg:py-3 lg:px-3 lg:text-sm">
                 {lead.phone ?? "—"}
@@ -379,21 +337,6 @@ export default function LeadsTable({
               </td>
               <td className="min-w-0 overflow-hidden py-2.5 px-2 text-xs lg:py-3 lg:px-3 lg:text-sm">
                 <GestionSelect leadId={lead.id} value={lead.gestion_estado} hasAppointment={hasAppointment(lead)} compact />
-              </td>
-              <td className="whitespace-nowrap py-2.5 px-2 text-[11px] text-paper-muted lg:py-3 lg:px-3 lg:text-xs">
-                {horarioOf(lead)}
-              </td>
-              <td className="py-2.5 px-2 text-xs text-paper-muted lg:py-3 lg:px-3 lg:text-sm">
-                {(() => {
-                  const pill = getModalidadPill(lead.modalidad);
-                  return (
-                    <span
-                      className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-medium ${pill.className}`}
-                    >
-                      {pill.label}
-                    </span>
-                  );
-                })()}
               </td>
               <td className="whitespace-nowrap py-2.5 px-2 text-[11px] text-paper-muted lg:py-3 lg:px-3 lg:text-xs">
                 {formatDate(lead.created_at)}
