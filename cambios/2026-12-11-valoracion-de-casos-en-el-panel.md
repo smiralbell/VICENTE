@@ -12,7 +12,7 @@ La tabla de leads del panel tiene tres columnas nuevas, cada una con un icono (i
 
 ## Por qué
 
-Como la IA ya no agenda, el despacho decide qué casos acepta. Comparar lo que dice la IA con lo que decide el despacho sirve para afinar la IA.
+El despacho quiere decidir qué casos acepta antes de que la IA deje de agendar (siguiente cambio). Comparar lo que dice la IA con lo que decide el despacho sirve para afinar la IA.
 
 ## Antes
 
@@ -20,7 +20,7 @@ La tabla solo enseñaba el nombre, el teléfono, el origen, el estado, la gesti�
 
 ## Ahora
 
-- Cuando entra un lead nuevo (formulario, chat o llamada), la IA rellena sola «Caso» y «Según la IA» con lo que la persona escribió o contó. Tarda unos segundos y usa el mismo modelo de OpenAI que el chat; cada lead cuesta una fracción de céntimo.
+- Cuando entra un lead nuevo (formulario, chat, llamada o derivación), la IA rellena sola «Caso» y «Según la IA» con lo que la persona escribió o contó. Tarda unos segundos y usa el mismo modelo de OpenAI que el chat; cada lead cuesta una fracción de céntimo.
 - Si no hay nada que valorar (por ejemplo, una llamada sin conversación), las dos columnas quedan con «—».
 - «Según el despacho» se guarda al momento. Volver a N/A borra la nota.
 - La IA nunca toca «Según el despacho», y el despacho no cambia lo que dijo la IA.

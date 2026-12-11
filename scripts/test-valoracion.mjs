@@ -5,6 +5,8 @@
 import { test, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { useStubs } from "./test-stubs/loader.mjs";
+import { readdirSync, readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const STUBS = new URL("./test-stubs/", import.meta.url);
 useStubs({
@@ -179,4 +181,16 @@ test("guardarValoracionDespacho: solo toca las columnas del despacho", async () 
   assert.match(update.text, /SET despacho_acepta = \$2, despacho_nota = \$3, despacho_valorado_at = /);
   assert.doesNotMatch(update.text, /ia_acepta|caso_/);
   assert.deepEqual(update.params, [42, false, "No es de nuestra área"]);
+});
+
+test("todo el código que crea leads los manda a valorar (programarValoracion)", () => {
+  const lib = fileURLToPath(new URL("../lib/", import.meta.url));
+  const archivos = readdirSync(lib, { recursive: true })
+    .map(String)
+    .filter((f) => f.endsWith(".ts") && !f.startsWith("mcp"));
+  const creanLeads = archivos.filter((f) => /INSERT INTO \$\{LEADS_TABLE\} \(session_id/.test(readFileSync(lib + f, "utf8")));
+  assert.ok(creanLeads.length >= 4, `se esperaban al menos 4 sitios que crean leads: ${creanLeads.join(", ")}`);
+  for (const f of creanLeads) {
+    assert.match(readFileSync(lib + f, "utf8"), /programarValoracion\(/, `${f} crea leads y no los manda a valorar`);
+  }
 });
