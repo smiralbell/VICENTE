@@ -2,6 +2,7 @@ import { query } from "./db";
 import { requireEnv } from "./env";
 import { sendMail } from "./email";
 import { findLawyer, isSendableLawyerEmail, type Lawyer } from "./lawyers";
+import { programarValoracion } from "./valoracion";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
 
@@ -98,6 +99,7 @@ export async function handleDerivar(payload: DerivarPayload): Promise<boolean> {
      ON CONFLICT (session_id) DO UPDATE SET name = COALESCE(NULLIF(EXCLUDED.name, ''), eliasymunozabogados_leads.name), phone = EXCLUDED.phone, email = COALESCE(NULLIF(EXCLUDED.email, ''), eliasymunozabogados_leads.email), summary = EXCLUDED.summary, source = EXCLUDED.source, status = EXCLUDED.status, fecha = EXCLUDED.fecha, modalidad = EXCLUDED.modalidad, gestion_estado = EXCLUDED.gestion_estado, cita_inicio = EXCLUDED.cita_inicio`,
     [sessionId, payload.clientName ?? "", payload.clientPhone ?? "", payload.clientEmail ?? "", payload.summaryCase ?? "", payload.source || "Llamada de voz"]
   );
+  programarValoracion(sessionId);
 
   // Solo al abogado derivado. Si no se puede identificar (o su correo no es válido), al aviso general del despacho.
   const lawyer = findLawyer(payload.lawyerName);
