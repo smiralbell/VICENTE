@@ -11,6 +11,8 @@ El más reciente arriba, una línea por cambio.
 
 - 11/12/2026 · [La IA valora también los leads que ya había](2026-12-11-valoracion-del-historico.md): «Caso» y «Según la IA» se rellenan para los leads anteriores, sin que salgan datos del servidor.
 - 11/12/2026 · [Tres columnas nuevas en los leads: Caso, Según la IA y Según el despacho](2026-12-11-valoracion-de-casos-en-el-panel.md): la IA resume y valora cada caso y el despacho marca si lo acepta.
+- 11/12/2026 · [Todos los correos al despacho llevan nombre y teléfono](2026-12-11-nombre-obligatorio-en-los-correos.md): la IA pide el nombre hasta 3 veces y, si la persona cuelga antes, el despacho recibe igualmente el aviso.
+- 11/12/2026 · [La IA deja de agendar citas: registra la solicitud y un abogado llama](2026-12-11-la-ia-deja-de-agendar.md): el chat y los agentes de voz ya no ponen día ni hora.
 - 10/12/2026 · [El MCP devuelve enteros los fragmentos de la base de conocimiento](2026-12-10-mcp-rag-fragmentos-enteros.md): `consultar_rag` enseña lo que encuentra la búsqueda, `ver_documentos_rag` abre un fragmento entero y el MCP solo puede leer.
 - 10/12/2026 · [Registro de cambios en lenguaje sencillo](2026-12-10-registro-de-cambios.md): se crea esta carpeta y el MCP la sirve con `ver_cambios`.
 

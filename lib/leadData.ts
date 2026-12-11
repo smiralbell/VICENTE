@@ -18,9 +18,27 @@ export function isRealName(name: string): boolean {
 
 const EXTRA_PLACEHOLDER = /^((el|la|un|una)\s+)?(cliente|clienta|usuario|usuaria|persona|interesad[oa]|nombre)?\s*(sin nombre|no indicad[oa]|no facilitad[oa]|pendiente|desconocid[oa]|an[oó]nim[oa])(\s+(indicado|facilitado|de momento|todav[ií]a))?$|^(pendiente|nombre|an[oó]nim[oa]|desconocid[oa]|no consta)$/i;
 
+// El abogado necesita el nombre para llamar: la IA lo pide con amabilidad hasta este número de veces.
+// Para cambiarlo, cambia este número y el de los prompts de los agentes de voz (docs/retell/).
+export const NOMBRE_MAX_INTENTOS = 3;
+
+// Lo que dice el correo al despacho cuando la persona no ha querido dar su nombre.
+export const NOMBRE_NO_DADO = `Se le ha pedido el nombre ${NOMBRE_MAX_INTENTOS} veces y no ha querido darlo`;
+
 export const ASK_NAME =
-  "Falta el nombre del cliente. Pídeselo de forma natural, por ejemplo: «¿Me indica su nombre, por favor?», y vuelve a usar la herramienta con su nombre real. " +
-  `Si no quiere darlo, vuelve a usarla con el nombre «${NAME_REFUSED}». No pongas «Cliente del despacho» ni otros textos en lugar del nombre, y no hables de fallos.`;
+  "Falta el nombre del cliente. Pídeselo con amabilidad y explícale que el abogado lo necesita para llamarle y revisar su caso, " +
+  "por ejemplo: «Para que el abogado pueda llamarle, ¿me indica su nombre, por favor?». Después vuelve a usar la herramienta con su nombre real. " +
+  `Pídelo como mucho ${NOMBRE_MAX_INTENTOS} veces en total en la conversación. Si después de pedirlo ${NOMBRE_MAX_INTENTOS} veces sigue sin querer darlo, ` +
+  `vuelve a usarla con el nombre «${NAME_REFUSED}». No pongas «Cliente del despacho» ni otros textos en lugar del nombre, y no hables de fallos.`;
+
+export function isNameRefused(name: string): boolean {
+  return name.trim().toLowerCase() === NAME_REFUSED.toLowerCase();
+}
+
+// El nombre tal como va en los correos al despacho: el real o la frase que explica por qué no está.
+export function nombreParaCorreo(name: string): string {
+  return isNameRefused(name) ? NOMBRE_NO_DADO : name.trim();
+}
 
 const EMAIL_RE = /[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}/i;
 
