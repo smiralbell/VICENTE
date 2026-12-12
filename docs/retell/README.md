@@ -24,8 +24,10 @@ En los dos agentes:
 | `agendar_consulta` | **Quitar.** Si se queda por error, ya no agenda: `/api/agendar` registra la solicitud sin fecha. |
 | `registrar_solicitud` | **Añadir** (abajo). |
 | `derivar_interno` | Sin cambios. |
-| `sistema_rag` | Sin cambios. |
+| `sistema_rag` | Desde el 12/12, mensaje durante la ejecución con texto fijo (Static Sentence) «Un momento, por favor.», en vez de Prompt «hmm,okey,vale,uh-huh» (improvisaba «voy a revisar la información…»). |
 | `end_call` | Sin cambios. |
+
+En OUTBOUND, desde el 12/12, «Agent Handbook» sin «Natural Filler Words», «Echo Verification» ni «Speech Normalization»: metían muletillas en inglés, repetían el nombre y leían los números al estilo inglés.
 
 Variable dinámica `{{huecos_libres}}`: el código ya no la envía. Los prompts nuevos no la usan.
 
