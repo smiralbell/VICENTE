@@ -9,6 +9,7 @@ Aquí se explica, en lenguaje sencillo, todo lo que va cambiando en el sistema d
 
 El más reciente arriba, una línea por cambio.
 
+- 12/12/2026 · [Los agentes de voz se repiten menos y confirman el nombre que ya tenían](2026-12-12-voz-sin-repeticiones.md): «le paso su caso a un abogado» se dice una sola vez y, con un número conocido, María pregunta «¿Hablo con…?».
 - 11/12/2026 · [La IA valora también los leads que ya había](2026-12-11-valoracion-del-historico.md): «Caso» y «Según la IA» se rellenan para los leads anteriores, sin que salgan datos del servidor.
 - 11/12/2026 · [Tres columnas nuevas en los leads: Caso, Según la IA y Según el despacho](2026-12-11-valoracion-de-casos-en-el-panel.md): la IA resume y valora cada caso y el despacho marca si lo acepta.
 - 11/12/2026 · [Todos los correos al despacho llevan nombre y teléfono](2026-12-11-nombre-obligatorio-en-los-correos.md): la IA pide el nombre hasta 3 veces y, si la persona cuelga antes, el despacho recibe igualmente el aviso.
