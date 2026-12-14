@@ -9,6 +9,7 @@ Aquí se explica, en lenguaje sencillo, todo lo que va cambiando en el sistema d
 
 El más reciente arriba, una línea por cambio.
 
+- 14/12/2026 · [Registrar la solicitud es más rápido y el chat ya no envía correos repetidos](2026-12-14-solicitud-rapida-sin-duplicados.md): la IA confirma en cuanto el caso está guardado y el correo sale justo después; en el chat, el mismo caso registrado dos veces ya no manda dos correos.
 - 12/12/2026 · [Los agentes de voz se repiten menos y confirman el nombre que ya tenían](2026-12-12-voz-sin-repeticiones.md): «le paso su caso a un abogado» se dice una sola vez y, con un número conocido, María pregunta «¿Hablo con…?».
 - 11/12/2026 · [La IA valora también los leads que ya había](2026-12-11-valoracion-del-historico.md): «Caso» y «Según la IA» se rellenan para los leads anteriores, sin que salgan datos del servidor.
 - 11/12/2026 · [Tres columnas nuevas en los leads: Caso, Según la IA y Según el despacho](2026-12-11-valoracion-de-casos-en-el-panel.md): la IA resume y valora cada caso y el despacho marca si lo acepta.

@@ -79,17 +79,46 @@ export async function registrarSolicitud(input: SolicitudInput): Promise<string>
     }),
   };
 
-  // Sin base de datos no hay lead ni forma de evitar repetidos: se envía el correo igualmente.
+  // Sin base de datos no hay lead ni forma de evitar repetidos: se envía el correo antes de responder.
   if (!guardado) {
     await sendMail(correo); // si también falla, lanza: quien llama lo registra como incidencia
     return SOLICITUD_REGISTRADA;
   }
 
+  // Con el lead guardado se responde ya a la IA y el correo sale justo después: en la llamada, el cliente no
+  // espera al servidor de correo. Si el correo falla, la IA tampoco lo sabría: queda la incidencia y la nota.
+  enSegundoPlano(avisarAlDespacho(telefono, name, correo, guardado, input.canal));
+  return SOLICITUD_REGISTRADA;
+}
+
+// Avisos que se están enviando después de responder. Las pruebas esperan a que terminen con avisosPendientes().
+const pendientes = new Set<Promise<void>>();
+
+function enSegundoPlano(aviso: Promise<void>): void {
+  const tarea = aviso.catch((error) => reportIncident("solicitud", error));
+  pendientes.add(tarea);
+  void tarea.finally(() => pendientes.delete(tarea));
+}
+
+export async function avisosPendientes(): Promise<void> {
+  await Promise.all(Array.from(pendientes));
+}
+
+async function avisarAlDespacho(
+  telefono: string,
+  name: string,
+  correo: { to: string; subject: string; html: string },
+  guardado: SolicitudGuardada,
+  canal: CanalSolicitud
+): Promise<void> {
   // Bloqueo por teléfono: si llegan dos solicitudes a la vez (la IA repite la herramienta), la segunda espera
   // a la primera y ve su correo, en lugar de enviar otro.
   await conBloqueoDeAviso(telefono, async (run) => {
     // La misma solicitud repetida en poco tiempo no se vuelve a enviar; si el caso ha cambiado, sí.
-    if (!guardado.resumenCambiado && (await avisoReciente(run, telefono, [ASUNTO_SOLICITUD], MINUTOS_SIN_REPETIR_SOLICITUD))) return;
+    // En el chat, si la conversación ya tenía un caso, es la misma solicitud aunque la IA la haya escrito con otras palabras
+    // (p. ej. el cliente pregunta «¿ya tenéis mi caso?» y la IA registra otra vez). El lead ya guarda el último resumen.
+    const mismaSolicitud = !guardado.resumenCambiado || (canal === "chat" && guardado.teniaResumen);
+    if (mismaSolicitud && (await avisoReciente(run, telefono, [ASUNTO_SOLICITUD], MINUTOS_SIN_REPETIR_SOLICITUD))) return;
     if (guardado.leadId && isNameRefused(name)) {
       await nota(run, guardado.leadId, `${NOMBRE_NO_DADO}.`);
     }
@@ -103,7 +132,6 @@ export async function registrarSolicitud(input: SolicitudInput): Promise<string>
       }
     }
   });
-  return SOLICITUD_REGISTRADA;
 }
 
 async function nota(run: typeof query, leadId: number, texto: string): Promise<void> {
@@ -119,7 +147,7 @@ async function conBloqueoDeAviso(telefono: string, fn: (run: typeof query) => Pr
 }
 
 type DatosLead = { name: string; telefono: string; email: string; summary: string; source: string };
-type SolicitudGuardada = { leadId: number | null; sessionId: string; resumenCambiado: boolean };
+type SolicitudGuardada = { leadId: number | null; sessionId: string; resumenCambiado: boolean; teniaResumen: boolean };
 
 // Guarda la solicitud en el lead de la sesión. Cada lead guarda una sola cita: si el de esta sesión ya tiene una
 // (de antes de este cambio), la solicitud va en un lead aparte «<sesión>#solicitud-…», que se reutiliza después.
@@ -141,7 +169,8 @@ async function guardarSolicitud(sessionIdBase: string, datos: DatosLead): Promis
     anterior = previa.rows[0]?.summary ?? null;
   }
   const leadId = await guardarLead(sessionId, datos);
-  return { leadId, sessionId, resumenCambiado: (anterior ?? "").trim() !== datos.summary.trim() };
+  const resumenAnterior = (anterior ?? "").trim();
+  return { leadId, sessionId, resumenCambiado: resumenAnterior !== datos.summary.trim(), teniaResumen: resumenAnterior !== "" };
 }
 
 // Una solicitud nueva vuelve a dejar el lead como pendiente de gestionar. No toca citas ni la valoración del despacho.
