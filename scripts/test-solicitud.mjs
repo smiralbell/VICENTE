@@ -24,12 +24,22 @@ const db = await import("./test-stubs/mcp-db.ts");
 const email = await import("./test-stubs/email.ts");
 const incidents = await import("./test-stubs/incidents.ts");
 const valoracion = await import("./test-stubs/valoracion.ts");
-const { registrarSolicitud } = await import("../lib/solicitud.ts");
+const { registrarSolicitud: registrarSinEsperar, avisosPendientes } = await import("../lib/solicitud.ts");
 const { NAME_REFUSED, NOMBRE_MAX_INTENTOS } = await import("../lib/leadData.ts");
-const { CHAT_TOOLS, executeTool } = await import("../lib/chat/tools.ts");
+const { CHAT_TOOLS, executeTool: executeToolSinEsperar } = await import("../lib/chat/tools.ts");
 const { AGENT_SYSTEM_PROMPT } = await import("../lib/chat/prompt.ts");
 const { buildSystemPrompt } = await import("../lib/chat/agent.ts");
-const { solicitudDesdeRetell } = await import("../lib/retellSolicitud.ts");
+const { solicitudDesdeRetell: solicitudDesdeRetellSinEsperar } = await import("../lib/retellSolicitud.ts");
+
+// El correo al despacho sale después de responder a la IA: estas pruebas esperan a que salga para revisarlo.
+const yEsperarAvisos = (fn) => async (...args) => {
+  const resultado = await fn(...args);
+  await avisosPendientes();
+  return resultado;
+};
+const registrarSolicitud = yEsperarAvisos(registrarSinEsperar);
+const executeTool = yEsperarAvisos(executeToolSinEsperar);
+const solicitudDesdeRetell = yEsperarAvisos(solicitudDesdeRetellSinEsperar);
 const { handleDerivar } = await import("../lib/derivar.ts");
 
 const TELEFONO = "612345678";
@@ -145,11 +155,58 @@ test("Retell repite la herramienta: no sale un segundo correo", async () => {
   assert.ok(db.calls.some((c) => /pg_advisory_xact_lock/.test(c.text) && c.params[0] === `aviso:${TELEFONO_E164}`), "comprueba y envía con bloqueo");
 });
 
-test("otra solicitud del mismo teléfono con otro caso en pocos minutos: sí sale el correo", async () => {
+test("voz: otra llamada del mismo teléfono con otro caso en pocos minutos: sí sale el correo", async () => {
   correoReciente = [{ existe: 1 }];
   leadExistente = [{ cita_inicio: null, summary: "Otro asunto distinto" }];
+  await registrarSolicitud({ ...base, canal: "llamada", source: "Llamada de voz", name: "Laura Prueba" });
+  assert.equal(email.sent.length, 1);
+});
+
+test("chat: la IA vuelve a registrar la misma conversación con el resumen reescrito: no sale un segundo correo", async () => {
+  // Caso real del 14/12: el cliente pregunta «¿ya tenéis mi caso?» y la IA registra otra vez con otras palabras.
+  correoReciente = [{ existe: 1 }];
+  leadExistente = [{ cita_inicio: null, summary: "Despido en noviembre. Lleva cuatro años en la empresa." }];
+  const respuesta = await registrarSolicitud({ ...base, name: "Laura Prueba" });
+
+  assert.match(respuesta, /^Solicitud registrada/);
+  assert.equal(email.sent.length, 0, "el despacho no recibe el mismo caso dos veces");
+  assert.equal(insercionLead().params[4], base.summaryCase, "el lead se queda con el último resumen");
+});
+
+test("chat: primera solicitud de la conversación aunque el teléfono tuviera un aviso reciente: sí sale el correo", async () => {
+  correoReciente = [{ existe: 1 }];
+  leadExistente = [];
   await registrarSolicitud({ ...base, name: "Laura Prueba" });
   assert.equal(email.sent.length, 1);
+});
+
+test("chat: la herramienta pide usarla una sola vez y no repetirla si preguntan si ya tenemos el caso", () => {
+  const herramienta = CHAT_TOOLS.find((t) => (t.function?.name ?? t.name) === "registrar_solicitud");
+  const descripcion = herramienta.function?.description ?? herramienta.description;
+  assert.match(descripcion, /una sola vez por conversación/);
+  assert.match(descripcion, /sin volver a usarla/);
+});
+
+test("responde a la IA sin esperar a que salga el correo (la espera de la llamada es más corta)", async () => {
+  const soltarCorreo = email.setBlocked();
+  const respuesta = await registrarSinEsperar({ ...base, name: "Laura Prueba" });
+
+  assert.match(respuesta, /^Solicitud registrada/);
+  assert.ok(insercionLead(), "el lead ya está guardado al responder");
+  assert.equal(email.sent.length, 0, "el correo todavía no ha salido");
+  soltarCorreo();
+  await avisosPendientes();
+  assert.equal(email.sent.length, 1, "y sale justo después");
+});
+
+test("correo en segundo plano que falla: incidencia y nota en el lead, sin romper nada", async () => {
+  email.setFailing(true);
+  const respuesta = await registrarSinEsperar({ ...base, name: "Laura Prueba" });
+  await avisosPendientes();
+
+  assert.match(respuesta, /^Solicitud registrada/);
+  assert.ok(incidents.reported.some((i) => /Correo NO enviado/.test(i.message)));
+  assert.ok(db.calls.some((c) => /INSERT INTO eliasymunozabogados_lead_notas/.test(c.text)));
 });
 
 test("si la base de datos falla, el despacho recibe igualmente el correo y salta una incidencia", async () => {

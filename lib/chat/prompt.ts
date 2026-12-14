@@ -15,5 +15,7 @@ export const TOOL_DESCRIPTIONS = {
     "- `email`: No requerido. Si no lo sabes, cadena vacía, pero nunca inventes ni asumas este dato.\n" +
     "- `summaryCase`: resumen del caso con toda la información relevante para el abogado. No incluyas días, horas ni modalidad.\n\n" +
     "Si faltan datos requeridos, solicítelos de forma natural antes de usar `registrar_solicitud`, nunca los inventes ni asuma.\n" +
+    "Úsala una sola vez por conversación. Si ya respondió que la solicitud está registrada y el usuario pregunta si ya tenemos su caso, " +
+    "respóndale que sí sin volver a usarla. Si después cuenta algo nuevo, dígale que podrá comentárselo al abogado cuando le llame.\n" +
     "Ejemplo de `summaryCase`: Despido laboral en febrero de 2026, llevaba 4 años en la empresa. Quiere impugnar el despido.",
 } as const;
