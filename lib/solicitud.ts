@@ -23,6 +23,11 @@ export const SOLICITUD_REGISTRADA =
   "Solicitud registrada. El despacho ha recibido el aviso: un abogado revisará el caso con lo que ha contado y, si puede ayudarle, " +
   "le llamará para acordar un día. Díselo al cliente con naturalidad. No confirmes ningún día ni hora: todavía no hay cita, la acordará el abogado.";
 
+// En una llamada el proceso ya se ha explicado al decir el coste: si se repite aquí, la IA lo dice dos veces.
+const SOLICITUD_REGISTRADA_VOZ =
+  "Solicitud registrada. El despacho ha recibido el aviso. Confírmalo con la frase corta de tus instrucciones, " +
+  "sin volver a explicar que un abogado revisará el caso y le llamará. No confirmes ningún día ni hora: todavía no hay cita.";
+
 const FALTA_TELEFONO =
   "Falta un teléfono de contacto válido. Pídelo de forma natural, por ejemplo: «¿Me indica un teléfono de contacto, por favor?». No hables de formatos ni de fallos.";
 
@@ -79,16 +84,18 @@ export async function registrarSolicitud(input: SolicitudInput): Promise<string>
     }),
   };
 
+  const registrada = input.canal === "llamada" ? SOLICITUD_REGISTRADA_VOZ : SOLICITUD_REGISTRADA;
+
   // Sin base de datos no hay lead ni forma de evitar repetidos: se envía el correo antes de responder.
   if (!guardado) {
     await sendMail(correo); // si también falla, lanza: quien llama lo registra como incidencia
-    return SOLICITUD_REGISTRADA;
+    return registrada;
   }
 
   // Con el lead guardado se responde ya a la IA y el correo sale justo después: en la llamada, el cliente no
   // espera al servidor de correo. Si el correo falla, la IA tampoco lo sabría: queda la incidencia y la nota.
   enSegundoPlano(avisarAlDespacho(telefono, name, correo, guardado, input.canal));
-  return SOLICITUD_REGISTRADA;
+  return registrada;
 }
 
 // Avisos que se están enviando después de responder. Las pruebas esperan a que terminen con avisosPendientes().

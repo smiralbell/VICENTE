@@ -11,6 +11,7 @@ import { sendAviso, type MotivoAviso } from "./avisos";
 import { programarValoracion } from "./valoracion";
 import { avisarLlamadaSinTerminar } from "./solicitud";
 import { pickName } from "./leadData";
+import { variablesEntrantes } from "./saludoVoz";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
 const NOTAS_TABLE = "eliasymunozabogados_lead_notas";
@@ -421,12 +422,7 @@ export async function handleInboundCall(payload: InboundPayload) {
 
   return {
     call_inbound: {
-      dynamic_variables: {
-        name: lead.name ?? "",
-        phone: fromNumber,
-        email: lead.email ?? "",
-        summaryCase: lead.summary ?? "",
-      },
+      dynamic_variables: variablesEntrantes({ phone: fromNumber, name: lead.name, email: lead.email, summary: lead.summary }),
     },
   };
 }

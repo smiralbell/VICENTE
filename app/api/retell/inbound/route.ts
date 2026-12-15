@@ -2,6 +2,7 @@ import { reportIncident } from "@/lib/incidents";
 import { NextResponse } from "next/server";
 import { handleInboundCall, handleUnattendedInbound, type InboundPayload } from "@/lib/callFlows";
 import { checkWebhookToken } from "@/lib/webhookAuth";
+import { variablesEntrantes } from "@/lib/saludoVoz";
 import { getDashboardSettings } from "@/lib/db";
 import { isWorkingHours } from "@/lib/availability";
 import type { MotivoAviso } from "@/lib/avisos";
@@ -23,7 +24,7 @@ async function unattendedReason(): Promise<MotivoAviso | null> {
 
 // Variables vacías pero definidas: así el agente nunca ve un marcador sin sustituir.
 function emptyVariables(phone: string) {
-  return { call_inbound: { dynamic_variables: { name: "", phone, email: "", summaryCase: "" } } };
+  return { call_inbound: { dynamic_variables: variablesEntrantes({ phone }) } };
 }
 
 export async function POST(request: Request) {

@@ -514,8 +514,8 @@ export const MCP_TOOLS: McpTool[] = [
     name: "consultar_rag",
     description:
       "Hace una pregunta a la base de conocimiento del despacho (RAG) con la misma búsqueda que la herramienta sistema_rag del chat y del agente de voz. " +
-      "Devuelve ENTEROS los fragmentos encontrados (id, categoría, distancia a la pregunta: 0 = idéntico) y la respuesta que sistema_rag redacta con ellos, que es lo que recibe la IA. " +
-      "Con 10 resultados (por defecto) son los mismos fragmentos que usa la IA. Cuesta una fracción de céntimo de OpenAI; con solo_fragmentos, menos (no redacta la respuesta).",
+      "Devuelve ENTEROS los fragmentos encontrados (id, categoría, distancia a la pregunta: 0 = idéntico) y la respuesta que sistema_rag redacta con ellos, que es lo que recibe la IA del chat (la de voz recibe directamente los primeros fragmentos). " +
+      "Con 10 resultados (por defecto) son los mismos fragmentos que usa el chat. Cuesta una fracción de céntimo de OpenAI; con solo_fragmentos, menos (no redacta la respuesta).",
     inputSchema: {
       type: "object",
       properties: {
