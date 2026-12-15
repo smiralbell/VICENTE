@@ -46,6 +46,10 @@ En «Realtime transcription settings», los dos agentes llevan Denoising Mode «
 - Eco (manos libres o un teléfono por ordenador sin auriculares): el prompt de INBOUND empieza con una regla para que María no se conteste a sí misma. `NO_RESPONSE_NEEDED` es un marcador de Retell: el agente se queda callado y no lo dice en voz alta. Reduce el problema, no lo elimina.
 - Aviso de grabación: en un agente de un solo prompt, Retell no permite bloquear las interrupciones del saludo. Si se corta, el prompt pide decir el aviso en la primera respuesta.
 
+### Voz (desde el 15/12)
+
+En el selector de voz, «More Settings». INBOUND: velocidad 1,00 y temperatura 0,98. OUTBOUND: velocidad 1,04 y temperatura 0,80. Los dos estaban a 1,10 de velocidad y sonaban rápidos; Alejandro a 1,00 arrastraba la voz, y con temperatura 1,10 el tono no gustaba.
+
 ### Textos de las herramientas (desde el 15/12)
 
 - `sistema_rag`, principio de la descripción (la lista de categorías no cambia): «Usa sistema_rag SOLO para una pregunta concreta de la persona sobre un abogado, un plazo o un trámite cuya respuesta no esté en tus instrucciones. Indica query (la pregunta) y category (la categoría). NO la uses para saber si el despacho lleva un asunto ni para decidir el área: eso está en tus instrucciones.»
