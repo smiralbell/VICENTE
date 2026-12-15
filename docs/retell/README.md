@@ -39,11 +39,12 @@ El servidor (`/api/retell/inbound`, `lib/saludoVoz.ts`) envía «¿Hablo con [no
 
 ### Ajustes de escucha (desde el 15/12)
 
-En «Realtime transcription settings», los dos agentes llevan Denoising Mode «Remove noise» y Transcription Mode «Optimize for accuracy». En INBOUND, además, en «Speech settings»: Interruption Sensitivity 0,45 (antes 0,75) y Reminder Message Frequency a 8 segundos, 1 vez.
+En «Realtime transcription settings», los dos agentes llevan Denoising Mode «No denoising» y Transcription Mode «Optimize for accuracy». En INBOUND, además, en «Speech settings»: Interruption Sensitivity 0,45 (antes 0,75) y Reminder Message Frequency a 8 segundos, 1 vez.
 
-- No volver a «Remove noise + background speech»: pierde respuestas cortas («sí», «no») y la llamada se queda en silencio. Pasó en una llamada real del 15/12 y se reprodujo en la copia, también con «Optimize for accuracy»; la documentación de Retell lo avisa.
+- No volver a los filtros sin probar antes respuestas cortas en voz baja. «Remove noise + background speech» perdió un «sí» en una llamada real; «Remove noise» perdió cuatro en otra, con la voz del cliente muy baja. En las copias, con ese mismo volumen, «Remove noise» perdió 5 de 5 y «No denoising» ninguna (Alejandro) y una (María). La documentación de Retell lo avisa.
 - No bajar mucho la sensibilidad: en la única prueba con 0,24, sin eco, perdió un «No» tres veces seguidas.
 - Eco (manos libres o un teléfono por ordenador sin auriculares): el prompt de INBOUND empieza con una regla para que María no se conteste a sí misma. `NO_RESPONSE_NEEDED` es un marcador de Retell: el agente se queda callado y no lo dice en voz alta. Reduce el problema, no lo elimina.
+- Aviso de grabación: en un agente de un solo prompt, Retell no permite bloquear las interrupciones del saludo. Si se corta, el prompt pide decir el aviso en la primera respuesta.
 
 ### Textos de las herramientas (desde el 15/12)
 
