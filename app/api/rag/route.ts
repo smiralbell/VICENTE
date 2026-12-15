@@ -1,11 +1,12 @@
 import { reportIncident } from "@/lib/incidents";
 import { NextResponse } from "next/server";
-import { CATEGORIES, runSistemaRag } from "@/lib/chat/tools";
+import { CATEGORIES, runSistemaRagVoz } from "@/lib/chat/tools";
 import { checkWebhookToken } from "@/lib/webhookAuth";
 
 export const dynamic = "force-dynamic";
 
-// Herramienta sistema_rag para el agente de voz (Retell): la misma búsqueda en la base de conocimiento que usa el chat web.
+// Herramienta sistema_rag para el agente de voz (Retell): la misma búsqueda en la base de conocimiento que usa el chat web,
+// pero devuelve los fragmentos sin redactar, para que la llamada no se quede en silencio.
 type RagArgs = {
   query?: string;
   consulta?: string;
@@ -44,7 +45,7 @@ export async function POST(request: Request) {
   const knownCategory = (CATEGORIES as readonly string[]).includes(category) ? category : undefined;
 
   try {
-    const result = await runSistemaRag({ query, category: knownCategory });
+    const result = await runSistemaRagVoz({ query, category: knownCategory });
     return NextResponse.json({ result });
   } catch (error) {
     reportIncident("api/rag", error);

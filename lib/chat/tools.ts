@@ -188,6 +188,24 @@ export async function runSistemaRag(args: { query: string; category?: string }):
   return responderConFragmentos(args.query, fragmentos);
 }
 
+// Cuántos fragmentos recibe el agente de voz: menos que el chat, porque los lee él mismo mientras la persona espera.
+export const RAG_TOP_K_VOZ = 5;
+// Tope del texto que se le pasa. Retell corta los resultados de las herramientas a 15.000 caracteres, y cuanto más
+// texto tiene que leer el agente, más tarda en contestar.
+export const RAG_MAX_CARACTERES_VOZ = 8000;
+
+const RAG_VOZ_INSTRUCCIONES =
+  "Información del despacho para responder a la pregunta. Responde en una o dos frases cortas, con naturalidad, usando solo lo que conteste a la pregunta. " +
+  "Si la respuesta no está aquí, di que no tienes ese dato: no inventes nada.\n\n";
+
+// sistema_rag para los agentes de voz: los fragmentos tal cual, sin que otra IA redacte antes una respuesta que el
+// agente vuelve a redactar. En una llamada, ese paso de más es silencio.
+export async function runSistemaRagVoz(args: { query: string; category?: string }): Promise<string> {
+  const fragmentos = await buscarFragmentosRag({ ...args, limit: RAG_TOP_K_VOZ });
+  if (fragmentos.length === 0) return RAG_SIN_RESULTADOS;
+  return RAG_VOZ_INSTRUCCIONES + fragmentos.map((fragmento) => fragmento.texto).join("\n\n").slice(0, RAG_MAX_CARACTERES_VOZ);
+}
+
 // Guarda lo que el cliente va diciendo. Solo guarda el teléfono si es válido.
 export async function runGuardarDatos(args: { name?: string; phone?: string; email?: string; motivo?: string }, sessionId: string): Promise<string> {
   const phone = args.phone ? validatePhone(args.phone) : null;

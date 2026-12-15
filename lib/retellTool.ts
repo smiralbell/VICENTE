@@ -11,6 +11,9 @@ export type RetellToolCall = {
   from_number?: string;
   to_number?: string;
   retell_llm_dynamic_variables?: Record<string, string | undefined>;
+  // La conversación hasta el momento de usar la herramienta.
+  transcript?: string;
+  transcript_object?: { role?: string; content?: string }[];
 };
 
 type RetellToolBody = { args?: Record<string, unknown>; call?: RetellToolCall } & Record<string, unknown>;

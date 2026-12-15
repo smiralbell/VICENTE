@@ -1,6 +1,7 @@
 // Herramienta «registrar_solicitud» de los agentes de voz (Retell): guarda la solicitud de consulta sin fecha.
 // La usan /api/solicitud y la antigua /api/agendar, que ya no agenda: si un agente todavía llama a agendar_consulta,
 // la cita no se guarda y se registra la solicitud igual que con la herramienta nueva.
+import { faltaCoste, FALTA_COSTE } from "./costeVoz";
 import { reportIncident } from "./incidents";
 import { pickEmail, pickName } from "./leadData";
 import { clean, parseRetellTool, resolvePhones, withOtherPhone } from "./retellTool";
@@ -17,6 +18,10 @@ export async function solicitudDesdeRetell(raw: unknown, url: string): Promise<{
   const { args, call, callPhone } = parseRetellTool<SolicitudArgs>(raw, new Request(url));
   // El teléfono de la llamada manda: lo da Retell, siempre es el real aunque la IA no lo rellene.
   const { phone, otro } = resolvePhones(args.phone, callPhone);
+  if (faltaCoste(call, clean(args.summaryCase))) {
+    console.info(`[solicitud] no registrada: falta informar del coste call=${clean(call.call_id)}`);
+    return { status: 200, body: { result: FALTA_COSTE } };
+  }
   const vars = call.retell_llm_dynamic_variables ?? {};
   try {
     const result = await registrarSolicitud({

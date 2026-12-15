@@ -299,6 +299,73 @@ test("voz: /api/solicitud y la antigua /api/agendar registran la solicitud sin f
   assert.match(email.sent[0].html, /Pedro Prueba/);
 });
 
+test("voz: la respuesta no pide volver a explicar que un abogado llamará (ya se dijo con el coste); el chat no cambia", async () => {
+  const voz = await registrarSolicitud({ ...base, canal: "llamada", source: "Llamada de voz", name: "Laura Prueba" });
+  assert.match(voz, /^Solicitud registrada/, "callFlows reconoce así que el despacho ya está avisado");
+  assert.match(voz, /sin volver a explicar/);
+  assert.match(voz, /No confirmes ningún día ni hora/);
+  assert.doesNotMatch(voz, /Díselo al cliente/);
+
+  const chat = await registrarSolicitud({ ...base, name: "Laura Prueba" });
+  assert.match(chat, /le llamará para acordar un día\. Díselo al cliente/);
+});
+
+// La IA a veces toma «sí, que lo valore» por la aceptación del coste y registra sin haber dicho los 50 euros (pruebas del 15/12).
+const llamadaVoz = (turnos, args = {}) => ({
+  call: {
+    call_id: "call_1", direction: "inbound", from_number: TELEFONO_E164, retell_llm_dynamic_variables: {},
+    ...(turnos ? { transcript_object: turnos.map(([role, content]) => ({ role, content })) } : {}),
+  },
+  args: { name: "Pedro Prueba", summaryCase: "Despido la semana pasada", ...args },
+});
+const registrarVoz = (turnos, args) => solicitudDesdeRetell(llamadaVoz(turnos, args), "https://ejemplo.test/api/solicitud");
+const PROPUESTA = [["agent", "Esto conviene que lo vea un abogado. ¿Quiere que lo valore?"], ["user", "Sí, por favor."]];
+
+test("voz: sin haber dicho los 50 euros no se registra, y se le pide a la IA que los diga", async () => {
+  const { status, body } = await registrarVoz(PROPUESTA);
+
+  assert.equal(status, 200);
+  assert.doesNotMatch(String(body.result), /Solicitud registrada/i, "callFlows no debe creer que el despacho ya está avisado");
+  assert.match(String(body.result), /50 euros/);
+  assert.equal(insercionLead(), undefined);
+  assert.equal(email.sent.length, 0);
+});
+
+test("voz: dicho el coste y con respuesta del cliente, se registra (en cifra o en letra, aunque le interrumpan)", async () => {
+  for (const coste of [
+    [["agent", "La consulta cuesta 50 euros. ¿Le parece bien?"], ["user", "Vale."]],
+    [["agent", "La consulta cuesta cincuenta euros. ¿Le parece bien?"], ["user", "Sí."]],
+    [["agent", "La consulta cuesta cincuenta"], ["user", "ajá"], ["agent", "euros. ¿Le parece bien?"], ["user", "Sí."]],
+  ]) {
+    const { body } = await registrarVoz([...PROPUESTA, ...coste]);
+    assert.match(String(body.result), /^Solicitud registrada/);
+  }
+});
+
+test("voz: si dice el coste y registra sin esperar la respuesta, tampoco vale", async () => {
+  const { body } = await registrarVoz([...PROPUESTA, ["agent", "La consulta cuesta 50 euros."]]);
+  assert.doesNotMatch(String(body.result), /Solicitud registrada/i);
+});
+
+test("voz: que los 50 euros los diga el cliente no cuenta como haberle informado", async () => {
+  const { body } = await registrarVoz([["user", "Me deben 50 euros."], ...PROPUESTA]);
+  assert.doesNotMatch(String(body.result), /Solicitud registrada/i);
+});
+
+test("voz: un cambio de cita no lleva coste, y sin transcripción no se bloquea la solicitud", async () => {
+  const cambio = await registrarVoz(PROPUESTA, { summaryCase: "CAMBIO DE CITA: quiere moverla al jueves" });
+  assert.match(String(cambio.body.result), /^Solicitud registrada/);
+  const sinTranscripcion = await registrarVoz(null);
+  assert.match(String(sinTranscripcion.body.result), /^Solicitud registrada/);
+});
+
+test("voz: si Retell solo manda la transcripción en texto, también se comprueba", async () => {
+  const raw = llamadaVoz(null);
+  const conTexto = (transcript) => solicitudDesdeRetell({ ...raw, call: { ...raw.call, transcript } }, "https://ejemplo.test/api/solicitud");
+  assert.doesNotMatch(String((await conTexto("Agent: ¿Quiere que lo valore?\nUser: Sí.")).body.result), /Solicitud registrada/i);
+  assert.match(String((await conTexto("Agent: La consulta cuesta 50 euros. ¿Le parece bien?\nUser: Sí.")).body.result), /^Solicitud registrada/);
+});
+
 test("voz: sin teléfono en la llamada ni dicho por el cliente, se pide el teléfono", async () => {
   const raw = { call: { call_id: "call_2" }, args: { name: "Pedro Prueba", summaryCase: "Herencia" } };
   const { status, body } = await solicitudDesdeRetell(raw, "https://ejemplo.test/api/solicitud");

@@ -23,11 +23,27 @@ En los dos agentes:
 |---|---|
 | `agendar_consulta` | **Quitar.** Si se queda por error, ya no agenda: `/api/agendar` registra la solicitud sin fecha. |
 | `registrar_solicitud` | **Añadir** (abajo). |
-| `derivar_interno` | Sin cambios. |
-| `sistema_rag` | Desde el 12/12, mensaje durante la ejecución con texto fijo (Static Sentence) «Un momento, por favor.», en vez de Prompt «hmm,okey,vale,uh-huh» (improvisaba «voy a revisar la información…»). |
+| `derivar_interno` | Desde el 15/12, descripción nueva de `clientName` (abajo). |
+| `sistema_rag` | Desde el 15/12, sin frase durante la ejecución («Talk while waiting» apagado) y con «Play typing sound». Descripción nueva (abajo). |
 | `end_call` | Sin cambios. |
 
 En OUTBOUND, desde el 12/12, «Agent Handbook» sin «Natural Filler Words», «Echo Verification» ni «Speech Normalization»: metían muletillas en inglés, repetían el nombre y leían los números al estilo inglés.
+
+### Saludo de María: `{{pregunta_inicial}}`
+
+Desde el 15/12, el mensaje inicial de INBOUND es:
+
+> Hola, soy María, la IA del despacho Elías y Muñoz. Esta llamada puede ser grabada. {{pregunta_inicial}}
+
+El servidor (`/api/retell/inbound`, `lib/saludoVoz.ts`) envía «¿Hablo con [nombre de pila]?» si ya conoce el número, o «¿Me dice su nombre, por favor?» si no. **Antes de usar la variable en el saludo:** desplegar el código y poner en INBOUND el valor por defecto (Security & fallback settings → Default Dynamic Variables): `pregunta_inicial` = `¿Me dice su nombre, por favor?`. Sin él, si el servidor no responde, el agente leería la variable en voz alta.
+
+### Textos de las herramientas (desde el 15/12)
+
+- `sistema_rag`, principio de la descripción (la lista de categorías no cambia): «Usa sistema_rag SOLO para una pregunta concreta de la persona sobre un abogado, un plazo o un trámite cuya respuesta no esté en tus instrucciones. Indica query (la pregunta) y category (la categoría). NO la uses para saber si el despacho lleva un asunto ni para decidir el área: eso está en tus instrucciones.»
+- `name` de `registrar_solicitud` (OUTBOUND): «El nombre del formulario, «{{name}}», tal cual, aunque sea solo el de pila; o el que haya dicho en la llamada. No pidas los apellidos. Si no hay ninguno, cadena vacía. Solo si se ha negado a darlo, «No lo ha facilitado».»
+- `name` de `registrar_solicitud` y `clientName` de `derivar_interno` (INBOUND): igual, empezando por «El nombre que ha confirmado o dicho en la llamada, aunque sea solo el de pila.»
+
+Antes pedían «Nombre y apellidos».
 
 Variable dinámica `{{huecos_libres}}`: el código ya no la envía. Los prompts nuevos no la usan.
 
@@ -39,14 +55,14 @@ Variable dinámica `{{huecos_libres}}`: el código ya no la envía. Los prompts 
 - Timeout: 120000 ms, sin reintentos (como las demás).
 - Descripción:
 
-> Registra la solicitud de consulta para que un abogado revise el caso y llame al cliente. NO agenda ninguna cita ni fecha. Úsala una sola vez por llamada, cuando el cliente haya aceptado el coste y tengas su nombre (o se haya negado a darlo tras pedírselo 3 veces). Si responde que falta el nombre, pídeselo y vuelve a usarla.
+> Registra la solicitud de consulta para que un abogado revise el caso y llame al cliente. NO agenda ninguna cita ni fecha. Requisito: ya le has dicho que la consulta cuesta 50 euros y ha dicho que sí después de oírlo; que quiera que un abogado valore su caso no basta. Úsala una sola vez por llamada, en cuanto lo acepte. Si responde que falta algo, haz lo que te indica y vuelve a usarla.
 
 - Parámetros (INBOUND):
 
 | Nombre | Tipo | Descripción |
 |---|---|---|
-| `name` | string | Nombre y apellidos del cliente. Si tras pedirlo 3 veces no lo da, «No lo ha facilitado». Nunca «cliente», «sin nombre» ni «pendiente». |
-| `phone` | string | Teléfono del cliente confirmado en la llamada. |
+| `name` | string | Ver «Textos de las herramientas». |
+| `phone` | string | Teléfono del cliente. |
 | `email` | string | Solo si el cliente lo menciona. |
 | `summaryCase` | string | Resumen del caso con lo que ha contado el cliente. Si lo dijo, su preferencia de día, hora o modalidad. En un cambio de cita, empieza por «CAMBIO DE CITA:». |
 | `source` | const | `{{source}}` |
@@ -58,6 +74,7 @@ Obligatorios: `name`, `phone`, `summaryCase`.
 ## Qué responde la herramienta
 
 - Registrada: «Solicitud registrada. … No confirmes ningún día ni hora: todavía no hay cita, la acordará el abogado.» El despacho recibe el correo «NUEVA SOLICITUD DE CONSULTA».
+- Sin haber dicho los 50 euros, o sin esperar la respuesta: no registra y le pide a la IA que los diga (`lib/costeVoz.ts`). Necesita «Payload: args only» apagado: así Retell envía la conversación.
 - Sin nombre: pide el nombre con amabilidad, como mucho 3 veces; luego se usa «No lo ha facilitado» y el correo dice «Se le ha pedido el nombre 3 veces y no ha querido darlo».
 - Si la persona cuelga después de contar su caso y antes de registrarlo, el despacho recibe igualmente el correo «LLAMADA SIN TERMINAR» con el teléfono y el caso (lo decide la auditoría de la llamada, al terminar).
 
