@@ -1,6 +1,8 @@
+import { anotarEnLead, conBloqueoDeAviso, enSegundoPlano } from "./avisoDespacho";
 import { query } from "./db";
 import { requireEnv } from "./env";
 import { sendMail } from "./email";
+import { reportIncident } from "./incidents";
 import { findLawyer, isSendableLawyerEmail, type Lawyer } from "./lawyers";
 import { nombreParaCorreo } from "./leadData";
 import { programarValoracion } from "./valoracion";
@@ -88,45 +90,69 @@ function renderDerivarEmail(payload: DerivarPayload, lawyer: Lawyer | null): str
 </html>`;
 }
 
-// Derivación a un abogado interno: guarda el lead y envía el resumen por correo.
-// Devuelve true si envió el correo y false si ya se había enviado el mismo aviso hace poco (cliente que repite la petición en la llamada).
+// ¿Ya salió un aviso igual (mismo teléfono y mismos destinatarios) en los últimos 10 minutos?
+async function yaAvisado(run: typeof query, to: string, phone: string): Promise<boolean> {
+  const { rows } = await run(
+    `SELECT 1 FROM eliasymunozabogados_emails
+     WHERE asunto = '${ASUNTO_DERIVACION}' AND estado = 'enviado' AND destinatarios = $1
+       AND texto LIKE '%' || $2 || '%' AND created_at > NOW() - INTERVAL '10 minutes'
+     LIMIT 1`,
+    [to, phone]
+  );
+  return rows.length > 0;
+}
+
+// Derivación a un abogado interno: guarda el lead y responde; el resumen por correo sale justo después.
+// Devuelve false si ya se había enviado el mismo aviso hace poco (cliente que repite la petición en la llamada).
 export async function handleDerivar(payload: DerivarPayload): Promise<boolean> {
+  const leadId = await guardarLead(payload);
+
+  // Solo al abogado derivado. Si no se puede identificar (o su correo no es válido), al aviso general del despacho.
+  const lawyer = findLawyer(payload.lawyerName);
+  const to = lawyer && isSendableLawyerEmail(lawyer.email) ? lawyer.email : requireEnv("EMAIL_NOTIFY_TO");
+  const phone = (payload.clientPhone ?? "").trim();
+  const correo = { to, subject: ASUNTO_DERIVACION, html: renderDerivarEmail(payload, lawyer) };
+
+  // Sin teléfono no se puede saber si está repetido ni hay bloqueo: se envía antes de responder.
+  if (!phone) {
+    await sendMail(correo);
+    return true;
+  }
+  if (await yaAvisado(query, to, phone)) return false;
+
+  // Con el lead guardado se responde ya a la IA: en la llamada, el cliente no espera al servidor de correo.
+  enSegundoPlano("derivar", avisarAlAbogado(correo, phone, leadId));
+  return true;
+}
+
+// Bloqueo por teléfono: si la IA repite la herramienta mientras sale el primer correo, la segunda vez espera y lo ve.
+async function avisarAlAbogado(correo: { to: string; subject: string; html: string }, phone: string, leadId: number | null): Promise<void> {
+  await conBloqueoDeAviso(phone, async (run) => {
+    if (await yaAvisado(run, correo.to, phone)) return;
+    try {
+      await sendMail(correo);
+    } catch (error) {
+      // El lead ya está guardado: queda la incidencia y una nota visible en el panel para que alguien llame.
+      reportIncident("derivar", error);
+      if (leadId) {
+        await anotarEnLead(run, leadId, "No se pudo enviar el correo de esta derivación. Avisad al abogado y llamad a esta persona.");
+      }
+    }
+  });
+}
+
+async function guardarLead(payload: DerivarPayload): Promise<number | null> {
   // Un valor sin rellenar del agente de voz ("{{sessionId}}") no sirve como identificador: se usa el teléfono.
   const givenSession = payload.sessionId && !/^\{\{.*\}\}$/.test(payload.sessionId.trim()) ? payload.sessionId : "";
   const sessionId = givenSession || payload.clientPhone || "";
 
-  await query(
+  const { rows } = await query<{ id: number }>(
     `INSERT INTO ${LEADS_TABLE} (session_id, name, phone, email, summary, source, status, gestion_estado)
      VALUES ($1, $2, $3, $4, $5, $6, 'pending_contact', 'derivado')
-     ON CONFLICT (session_id) DO UPDATE SET name = COALESCE(NULLIF(EXCLUDED.name, ''), eliasymunozabogados_leads.name), phone = EXCLUDED.phone, email = COALESCE(NULLIF(EXCLUDED.email, ''), eliasymunozabogados_leads.email), summary = EXCLUDED.summary, source = EXCLUDED.source, status = EXCLUDED.status, fecha = EXCLUDED.fecha, modalidad = EXCLUDED.modalidad, gestion_estado = EXCLUDED.gestion_estado, cita_inicio = EXCLUDED.cita_inicio`,
+     ON CONFLICT (session_id) DO UPDATE SET name = COALESCE(NULLIF(EXCLUDED.name, ''), eliasymunozabogados_leads.name), phone = EXCLUDED.phone, email = COALESCE(NULLIF(EXCLUDED.email, ''), eliasymunozabogados_leads.email), summary = EXCLUDED.summary, source = EXCLUDED.source, status = EXCLUDED.status, fecha = EXCLUDED.fecha, modalidad = EXCLUDED.modalidad, gestion_estado = EXCLUDED.gestion_estado, cita_inicio = EXCLUDED.cita_inicio
+     RETURNING id`,
     [sessionId, payload.clientName ?? "", payload.clientPhone ?? "", payload.clientEmail ?? "", payload.summaryCase ?? "", payload.source || "Llamada de voz"]
   );
   programarValoracion(sessionId);
-
-  // Solo al abogado derivado. Si no se puede identificar (o su correo no es válido), al aviso general del despacho.
-  const lawyer = findLawyer(payload.lawyerName);
-  const recipients = lawyer && isSendableLawyerEmail(lawyer.email) ? [lawyer.email] : [requireEnv("EMAIL_NOTIFY_TO")];
-
-  const to = recipients.join(", ");
-
-  // Antiduplicados: si el cliente repite "quiero hablar con X" durante la llamada, la IA vuelve a llamar a la herramienta.
-  // Si ya salió un aviso igual (mismo teléfono y mismos destinatarios) en los últimos 10 minutos, no se reenvía.
-  const phone = (payload.clientPhone ?? "").trim();
-  if (phone) {
-    const { rows } = await query(
-      `SELECT 1 FROM eliasymunozabogados_emails
-       WHERE asunto = '${ASUNTO_DERIVACION}' AND estado = 'enviado' AND destinatarios = $1
-         AND texto LIKE '%' || $2 || '%' AND created_at > NOW() - INTERVAL '10 minutes'
-       LIMIT 1`,
-      [to, phone]
-    );
-    if (rows.length > 0) return false;
-  }
-
-  await sendMail({
-    to,
-    subject: ASUNTO_DERIVACION,
-    html: renderDerivarEmail(payload, lawyer),
-  });
-  return true;
+  return rows[0]?.id ?? null;
 }

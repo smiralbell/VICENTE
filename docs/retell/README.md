@@ -37,6 +37,14 @@ Desde el 15/12, el mensaje inicial de INBOUND es:
 
 El servidor (`/api/retell/inbound`, `lib/saludoVoz.ts`) envía «¿Hablo con [nombre de pila]?» si ya conoce el número, o «¿Me dice su nombre, por favor?» si no. **Antes de usar la variable en el saludo:** desplegar el código y poner en INBOUND el valor por defecto (Security & fallback settings → Default Dynamic Variables): `pregunta_inicial` = `¿Me dice su nombre, por favor?`. Sin él, si el servidor no responde, el agente leería la variable en voz alta.
 
+### Ajustes de escucha (desde el 15/12)
+
+En «Realtime transcription settings», los dos agentes llevan Denoising Mode «Remove noise» y Transcription Mode «Optimize for accuracy». En INBOUND, además, en «Speech settings»: Interruption Sensitivity 0,45 (antes 0,75) y Reminder Message Frequency a 8 segundos, 1 vez.
+
+- No volver a «Remove noise + background speech»: pierde respuestas cortas («sí», «no») y la llamada se queda en silencio. Pasó en una llamada real del 15/12 y se reprodujo en la copia, también con «Optimize for accuracy»; la documentación de Retell lo avisa.
+- No bajar mucho la sensibilidad: en la única prueba con 0,24, sin eco, perdió un «No» tres veces seguidas.
+- Eco (manos libres o un teléfono por ordenador sin auriculares): el prompt de INBOUND empieza con una regla para que María no se conteste a sí misma. `NO_RESPONSE_NEEDED` es un marcador de Retell: el agente se queda callado y no lo dice en voz alta. Reduce el problema, no lo elimina.
+
 ### Textos de las herramientas (desde el 15/12)
 
 - `sistema_rag`, principio de la descripción (la lista de categorías no cambia): «Usa sistema_rag SOLO para una pregunta concreta de la persona sobre un abogado, un plazo o un trámite cuya respuesta no esté en tus instrucciones. Indica query (la pregunta) y category (la categoría). NO la uses para saber si el despacho lleva un asunto ni para decidir el área: eso está en tus instrucciones.»

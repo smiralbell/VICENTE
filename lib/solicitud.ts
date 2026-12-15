@@ -1,7 +1,8 @@
 // Solicitud de consulta sin fecha (desde el 11/12/2026 la IA ya no agenda citas).
 // La IA recoge los datos y el caso, el lead se guarda y el despacho recibe un correo: un abogado revisa el caso
 // y, si puede ayudar, llama al cliente para acordar el día. La usan el chat web y los agentes de voz.
-import { query, transaction } from "./db";
+import { anotarEnLead, conBloqueoDeAviso, enSegundoPlano } from "./avisoDespacho";
+import { query } from "./db";
 import { citasRecipients, sendMail } from "./email";
 import { reportIncident } from "./incidents";
 import { validatePhone } from "./phone";
@@ -10,7 +11,6 @@ import { ASUNTO_DERIVACION } from "./derivar";
 import { ASK_NAME, NOMBRE_NO_DADO, emailOrFromSummary, isNameRefused, isRealName, knownContact, nombreParaCorreo, pickEmail, pickName } from "./leadData";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
-const NOTAS_TABLE = "eliasymunozabogados_lead_notas";
 
 export const ASUNTO_SOLICITUD = "NUEVA SOLICITUD DE CONSULTA";
 export const ASUNTO_SIN_TERMINAR = "LLAMADA SIN TERMINAR";
@@ -94,21 +94,8 @@ export async function registrarSolicitud(input: SolicitudInput): Promise<string>
 
   // Con el lead guardado se responde ya a la IA y el correo sale justo después: en la llamada, el cliente no
   // espera al servidor de correo. Si el correo falla, la IA tampoco lo sabría: queda la incidencia y la nota.
-  enSegundoPlano(avisarAlDespacho(telefono, name, correo, guardado, input.canal));
+  enSegundoPlano("solicitud", avisarAlDespacho(telefono, name, correo, guardado, input.canal));
   return registrada;
-}
-
-// Avisos que se están enviando después de responder. Las pruebas esperan a que terminen con avisosPendientes().
-const pendientes = new Set<Promise<void>>();
-
-function enSegundoPlano(aviso: Promise<void>): void {
-  const tarea = aviso.catch((error) => reportIncident("solicitud", error));
-  pendientes.add(tarea);
-  void tarea.finally(() => pendientes.delete(tarea));
-}
-
-export async function avisosPendientes(): Promise<void> {
-  await Promise.all(Array.from(pendientes));
 }
 
 async function avisarAlDespacho(
@@ -127,7 +114,7 @@ async function avisarAlDespacho(
     const mismaSolicitud = !guardado.resumenCambiado || (canal === "chat" && guardado.teniaResumen);
     if (mismaSolicitud && (await avisoReciente(run, telefono, [ASUNTO_SOLICITUD], MINUTOS_SIN_REPETIR_SOLICITUD))) return;
     if (guardado.leadId && isNameRefused(name)) {
-      await nota(run, guardado.leadId, `${NOMBRE_NO_DADO}.`);
+      await anotarEnLead(run, guardado.leadId, `${NOMBRE_NO_DADO}.`);
     }
     try {
       await sendMail(correo);
@@ -135,21 +122,9 @@ async function avisarAlDespacho(
       // El lead ya está guardado: queda la incidencia y una nota visible en el panel para que alguien llame.
       reportIncident("solicitud", error);
       if (guardado.leadId) {
-        await nota(run, guardado.leadId, "No se pudo enviar al despacho el correo de esta solicitud. Revisad el caso y llamad a esta persona.");
+        await anotarEnLead(run, guardado.leadId, "No se pudo enviar al despacho el correo de esta solicitud. Revisad el caso y llamad a esta persona.");
       }
     }
-  });
-}
-
-async function nota(run: typeof query, leadId: number, texto: string): Promise<void> {
-  await run(`INSERT INTO ${NOTAS_TABLE} (lead_id, texto, autor) VALUES ($1, $2, 'Sistema')`, [leadId, texto]);
-}
-
-// Comprobar si ya se avisó y enviar el aviso, de uno en uno por teléfono (ver saveTranscriptOnce en callFlows).
-async function conBloqueoDeAviso(telefono: string, fn: (run: typeof query) => Promise<void>): Promise<void> {
-  await transaction(async (run) => {
-    await run(`SELECT pg_advisory_xact_lock(hashtext($1))`, [`aviso:${telefono}`]);
-    await fn(run);
   });
 }
 
