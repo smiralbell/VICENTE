@@ -24,7 +24,8 @@ const db = await import("./test-stubs/mcp-db.ts");
 const email = await import("./test-stubs/email.ts");
 const incidents = await import("./test-stubs/incidents.ts");
 const valoracion = await import("./test-stubs/valoracion.ts");
-const { registrarSolicitud: registrarSinEsperar, avisosPendientes } = await import("../lib/solicitud.ts");
+const { registrarSolicitud: registrarSinEsperar } = await import("../lib/solicitud.ts");
+const { avisosPendientes } = await import("../lib/avisoDespacho.ts");
 const { NAME_REFUSED, NOMBRE_MAX_INTENTOS } = await import("../lib/leadData.ts");
 const { CHAT_TOOLS, executeTool: executeToolSinEsperar } = await import("../lib/chat/tools.ts");
 const { AGENT_SYSTEM_PROMPT } = await import("../lib/chat/prompt.ts");
@@ -40,7 +41,8 @@ const yEsperarAvisos = (fn) => async (...args) => {
 const registrarSolicitud = yEsperarAvisos(registrarSinEsperar);
 const executeTool = yEsperarAvisos(executeToolSinEsperar);
 const solicitudDesdeRetell = yEsperarAvisos(solicitudDesdeRetellSinEsperar);
-const { handleDerivar } = await import("../lib/derivar.ts");
+const { handleDerivar: derivarSinEsperar } = await import("../lib/derivar.ts");
+const handleDerivar = yEsperarAvisos(derivarSinEsperar);
 
 const TELEFONO = "612345678";
 const TELEFONO_E164 = "+34612345678";
@@ -382,6 +384,53 @@ test("derivación con nombre rechazado: el correo lo dice y lleva el teléfono",
   assert.equal(email.sent.length, 1);
   assert.match(email.sent[0].html, new RegExp(`Se le ha pedido el nombre ${NOMBRE_MAX_INTENTOS} veces y no ha querido darlo`));
   assert.match(email.sent[0].html, /\+34612345678/);
+});
+
+const derivacion = { clientName: "Laura Prueba", clientPhone: TELEFONO_E164, summaryCase: "Quiere hablar con su abogada", sessionId: TELEFONO_E164 };
+
+test("derivación: responde a la IA sin esperar a que salga el correo", async () => {
+  const soltarCorreo = email.setBlocked();
+  const espera = new Promise((resolve) => setTimeout(() => resolve("sigue esperando"), 500));
+  const enviado = await Promise.race([derivarSinEsperar(derivacion), espera]);
+
+  assert.equal(enviado, true);
+  assert.ok(insercionLead(), "el lead ya está guardado al responder");
+  assert.equal(email.sent.length, 0, "el correo todavía no ha salido");
+  soltarCorreo();
+  await avisosPendientes();
+  assert.equal(email.sent.length, 1, "y sale justo después");
+  assert.match(email.sent[0].html, /Laura Prueba/);
+});
+
+test("derivación repetida: si el aviso ya salió hace poco, no se envía otro correo", async () => {
+  correoReciente = [{ existe: 1 }];
+  assert.equal(await handleDerivar(derivacion), false);
+  assert.equal(email.sent.length, 0);
+});
+
+test("derivación repetida mientras el primer correo está saliendo: se vuelve a comprobar antes de enviar", async () => {
+  const enviado = derivarSinEsperar(derivacion);
+  let consultas = 0;
+  db.setHandler((text) => {
+    // La primera consulta (al responder) no ve el aviso; la segunda, ya con el bloqueo por teléfono, sí.
+    if (/FROM eliasymunozabogados_emails/.test(text)) return consultas++ === 0 ? [] : [{ existe: 1 }];
+    return handler(text);
+  });
+  assert.equal(await enviado, true);
+  await avisosPendientes();
+  assert.equal(email.sent.length, 0, "el despacho no recibe el mismo aviso dos veces");
+  assert.ok(db.calls.some((c) => /pg_advisory_xact_lock/.test(c.text)), "usa el bloqueo por teléfono");
+});
+
+test("derivación con el correo caído: incidencia y nota en el lead para que alguien llame", async () => {
+  email.setFailing(true);
+  assert.equal(await handleDerivar(derivacion), true);
+
+  assert.ok(incidents.reported.some((i) => /Correo NO enviado/.test(i.message)));
+  const nota = db.calls.find((c) => /INSERT INTO eliasymunozabogados_lead_notas/.test(c.text));
+  assert.ok(nota, "queda una nota en el lead");
+  assert.equal(nota.params[0], 7);
+  assert.match(nota.params[1], /No se pudo enviar/);
 });
 
 // Ningún camino del código puede volver a guardar una cita nueva: ni el chat, ni la voz, ni el formulario.

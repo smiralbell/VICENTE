@@ -9,6 +9,7 @@ Aquí se explica, en lenguaje sencillo, todo lo que va cambiando en el sistema d
 
 El más reciente arriba, una línea por cambio.
 
+- 15/12/2026 · [María oye las respuestas cortas y avisar a un abogado es más rápido](2026-12-15-maria-oye-respuestas-cortas.md): ya no se pierden los «sí» y los «no», pregunta siempre si la persona es cliente y el aviso al abogado no deja a nadie esperando.
 - 15/12/2026 · [María empieza por el nombre y las llamadas tienen menos esperas](2026-12-15-voz-nombre-en-el-saludo.md): el nombre va en el saludo, se consulta menos la base de conocimiento, los 50 euros no se pagan en la llamada y no se registra nada sin haberlos dicho.
 - 14/12/2026 · [Registrar la solicitud es más rápido y el chat ya no envía correos repetidos](2026-12-14-solicitud-rapida-sin-duplicados.md): la IA confirma en cuanto el caso está guardado y el correo sale justo después; en el chat, el mismo caso registrado dos veces ya no manda dos correos.
 - 12/12/2026 · [Los agentes de voz se repiten menos y confirman el nombre que ya tenían](2026-12-12-voz-sin-repeticiones.md): «le paso su caso a un abogado» se dice una sola vez y, con un número conocido, María pregunta «¿Hablo con…?».
