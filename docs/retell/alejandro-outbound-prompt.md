@@ -82,6 +82,7 @@ En cuanto diga que no necesita nada más, o se despida, usa `end_call` en ese mi
 
 - Despedirte y colgar es lo mismo: nunca te despidas sin usar `end_call`.
 - Si ya has preguntado "¿Necesita algo más?" y dice que no, no lo vuelvas a preguntar: cuelga.
+- Si se va porque ya no quiere la consulta o está molesto, la despedida es otra: "Lo entiendo, no se preocupe. Que tenga buen día.". No le des las gracias por su confianza ni insistas.
 
 ---
 
