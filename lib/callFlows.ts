@@ -215,12 +215,12 @@ export async function handleRetellCallEvent(payload: RetellWebhookPayload): Prom
         // Un fallo en la auditoría no debe afectar al resto del evento.
       }
       // Aparte: si falla la gestión de la cita, el despacho tiene que enterarse igualmente de que la persona colgó.
-      if (audit) {
-        try {
-          await avisarSiColgoAntes(call, phone, entries, audit);
-        } catch (error) {
-          reportIncident("callFlows", error);
-        }
+      // Y si falla la propia auditoría (p. ej. OpenAI sin saldo), se avisa sin ella para que una persona revise la llamada.
+      try {
+        if (audit) await avisarSiColgoAntes(call, phone, entries, audit);
+        else await avisarSinAuditoria(call, phone, entries);
+      } catch (error) {
+        reportIncident("callFlows", error);
       }
     }
   }
@@ -244,6 +244,23 @@ async function avisarSiColgoAntes(call: RetellCall, phone: string, entries: Tran
     phone,
     email: dyn.email ?? "",
     resumen: audit.resumen_caso || call.call_analysis?.call_summary || "",
+  });
+}
+
+// Con menos palabras del cliente que estas no hay un caso que revisar (saludos, llamadas cortadas).
+const PALABRAS_MIN_SIN_AUDITORIA = 6;
+
+async function avisarSinAuditoria(call: RetellCall, phone: string, entries: TranscriptEntry[]): Promise<void> {
+  if (seAvisoEnLlamada(entries)) return;
+  const dicho = entries.filter((e) => e.role === "user").map((e) => e.content ?? "").join(" ");
+  if (dicho.split(/\s+/).filter(Boolean).length < PALABRAS_MIN_SIN_AUDITORIA) return;
+  const dyn = call.retell_llm_dynamic_variables ?? {};
+  await avisarLlamadaSinTerminar({
+    name: dyn.name ?? "",
+    phone,
+    email: dyn.email ?? "",
+    resumen: call.call_analysis?.call_summary?.trim() || transcriptText({ transcript_with_tool_calls: entries }),
+    sinAnalizar: true,
   });
 }
 

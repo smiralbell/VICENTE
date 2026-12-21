@@ -1,4 +1,5 @@
 import { requireEnv } from "../env";
+import { reportIncident } from "../incidents";
 import { chatCompletion, type ChatMessage } from "../openai";
 import { loadHistory, saveTurn } from "./memory";
 import { AGENT_SYSTEM_PROMPT } from "./prompt";
@@ -7,6 +8,10 @@ import { describeChatDatos, extractDatos, getChatDatos, saveChatDatos } from "./
 
 const MAX_STEPS = 5;
 const FALLBACK_ANSWER = "Perdone, ahora mismo no logro formular la respuesta. ¿Podría repetirme su consulta, por favor?";
+
+// Lo que responden las herramientas cuando el despacho ya ha recibido el caso en este turno.
+const CASO_ENTREGADO = /^(Solicitud registrada|Caso derivado al despacho)/;
+const RESPUESTA_CASO_ENTREGADO = "Su caso ya ha llegado al despacho. Si podemos ayudarle, un abogado se pondrá en contacto con usted.";
 
 // Fecha en español y zona horaria de Madrid, como el "$now" de n8n.
 function spanishNow(): string {
@@ -51,13 +56,24 @@ export async function runChatTurn(sessionId: string, userText: string): Promise<
   ];
 
   let answer = "";
+  let casoEntregado = false;
   for (let step = 0; step < MAX_STEPS; step++) {
-    const message = await chatCompletion(requireEnv("OPENAI_CHAT_MODEL"), messages, CHAT_TOOLS);
+    let message: ChatMessage;
+    try {
+      message = await chatCompletion(requireEnv("OPENAI_CHAT_MODEL"), messages, CHAT_TOOLS);
+    } catch (error) {
+      if (!casoEntregado) throw error;
+      // El caso ya está en el despacho y solo falta decírselo al cliente: se confirma sin la IA.
+      reportIncident("api/chat", error);
+      answer = RESPUESTA_CASO_ENTREGADO;
+      break;
+    }
 
     if (message.tool_calls && message.tool_calls.length > 0) {
       messages.push({ role: "assistant", content: message.content, tool_calls: message.tool_calls });
       for (const call of message.tool_calls) {
         const result = await executeTool(call.function.name, call.function.arguments, sessionId);
+        if (CASO_ENTREGADO.test(result)) casoEntregado = true;
         messages.push({ role: "tool", tool_call_id: call.id, content: result });
       }
       continue;
