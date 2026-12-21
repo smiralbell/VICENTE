@@ -14,6 +14,7 @@ const LEADS_TABLE = "eliasymunozabogados_leads";
 
 export const ASUNTO_SOLICITUD = "NUEVA SOLICITUD DE CONSULTA";
 export const ASUNTO_SIN_TERMINAR = "LLAMADA SIN TERMINAR";
+export const ASUNTO_POR_REVISAR = "LLAMADA POR REVISAR";
 // Retell repite a veces la herramienta y call_analyzed puede llegar dos veces: un aviso por persona en este tiempo.
 const MINUTOS_SIN_REPETIR_SOLICITUD = 10;
 const MINUTOS_SIN_REPETIR_SIN_TERMINAR = 30;
@@ -181,25 +182,46 @@ async function avisoReciente(run: typeof query, telefono: string, asuntos: strin
   return rows.length > 0;
 }
 
-export type LlamadaSinTerminar = { name: string; phone: string; email: string; resumen: string };
+export type LlamadaSinTerminar = {
+  name: string;
+  phone: string;
+  email: string;
+  resumen: string;
+  // La IA que revisa las llamadas ha fallado: no se sabe si contó un caso, así que la revisa una persona.
+  sinAnalizar?: boolean;
+};
+
+const TEXTO_SIN_TERMINAR = {
+  asunto: ASUNTO_SIN_TERMINAR,
+  titulo: "Colgó antes de dejar registrada la solicitud",
+  detalle: "La persona contó su caso, pero la llamada terminó antes de registrarlo. Revisad el caso y, si podéis ayudarle, llamadle.",
+  sinNombre: "No ha dado su nombre: colgó antes",
+};
+const TEXTO_POR_REVISAR = {
+  asunto: ASUNTO_POR_REVISAR,
+  titulo: "Llamada sin solicitud registrada",
+  detalle: "El sistema no ha podido analizar esta llamada y en ella no quedó registrada ninguna solicitud. Revisadla y, si hace falta, llamad a esta persona.",
+  sinNombre: "Sin confirmar: puede estar en la llamada",
+};
 
 // La persona contó su caso en la llamada pero colgó antes de que la IA registrara la solicitud: el despacho se entera igual.
 export async function avisarLlamadaSinTerminar(llamada: LlamadaSinTerminar): Promise<void> {
   const telefono = validatePhone(llamada.phone).phone || llamada.phone;
   const conNombre = isRealName(llamada.name) && !isNameRefused(llamada.name);
-  const asuntos = [ASUNTO_SOLICITUD, ASUNTO_SIN_TERMINAR, ASUNTO_DERIVACION];
+  const texto = llamada.sinAnalizar ? TEXTO_POR_REVISAR : TEXTO_SIN_TERMINAR;
+  const asuntos = [ASUNTO_SOLICITUD, ASUNTO_SIN_TERMINAR, ASUNTO_POR_REVISAR, ASUNTO_DERIVACION];
   await conBloqueoDeAviso(telefono, async (run) => {
     if (await avisoReciente(run, telefono, asuntos, MINUTOS_SIN_REPETIR_SIN_TERMINAR)) return;
 
     try {
       await sendMail({
         to: citasRecipients(),
-        subject: `${ASUNTO_SIN_TERMINAR}: ${conNombre ? llamada.name.trim() : telefono}`,
+        subject: `${texto.asunto}: ${conNombre ? llamada.name.trim() : telefono}`,
         html: renderAviso({
           cabecera: "Llamada atendida por el asistente de IA",
-          titulo: "Colgó antes de dejar registrada la solicitud",
-          detalle: "La persona contó su caso, pero la llamada terminó antes de registrarlo. Revisad el caso y, si podéis ayudarle, llamadle.",
-          nombre: conNombre ? llamada.name.trim() : isNameRefused(llamada.name) ? NOMBRE_NO_DADO : "No ha dado su nombre: colgó antes",
+          titulo: texto.titulo,
+          detalle: texto.detalle,
+          nombre: conNombre ? llamada.name.trim() : isNameRefused(llamada.name) ? NOMBRE_NO_DADO : texto.sinNombre,
           telefono,
           email: llamada.email,
           canal: CANAL_TEXTO.llamada,

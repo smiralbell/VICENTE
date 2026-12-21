@@ -5,7 +5,7 @@ import { formatMadrid } from "./dateFormat";
 // Avisos al despacho cuando algo llega y la IA NO lo atiende (sistema apagado, horario laboral o número extranjero).
 // Van en GRIS, no con el azul de siempre, para que se vea de un vistazo que hay que atenderlo a mano.
 
-export type MotivoAviso = "sistema_apagado" | "horario_laboral" | "extranjero";
+export type MotivoAviso = "sistema_apagado" | "horario_laboral" | "extranjero" | "fallo_ia";
 export type CanalAviso = "formulario" | "llamada" | "widget";
 
 export type Aviso = {
@@ -28,6 +28,10 @@ const MOTIVO: Record<MotivoAviso, { banner: string; detalle: string }> = {
     banner: "Horario laboral: la IA no atiende llamadas",
     detalle: "Está activo el modo «solo fuera de horario» y es horario laboral, así que la IA no ha cogido la llamada.",
   },
+  fallo_ia: {
+    banner: "La IA no ha podido contestar",
+    detalle: "Ha fallado el servicio de inteligencia artificial, así que la IA no lo ha atendido. El equipo técnico ya tiene el aviso.",
+  },
   extranjero: {
     banner: "Número de fuera de España",
     detalle: "El teléfono no es español y el sistema no llama a otros países, así que la IA no ha llamado.",
@@ -44,6 +48,7 @@ const SUBJECT_REASON: Record<MotivoAviso, string> = {
   sistema_apagado: "IA DESACTIVADA",
   horario_laboral: "HORARIO LABORAL",
   extranjero: "NÚMERO EXTRANJERO",
+  fallo_ia: "FALLO DE LA IA",
 };
 
 function escapeHtml(text: string): string {

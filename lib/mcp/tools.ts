@@ -5,6 +5,7 @@ import { AGENT_SYSTEM_PROMPT, TOOL_DESCRIPTIONS } from "../chat/prompt";
 import { buscarFragmentosRag, CATEGORIES, CHAT_TOOLS, RAG_TOP_K, responderConFragmentos, type FragmentoRag } from "../chat/tools";
 import { leerCambio, listarCambios } from "../cambios";
 import { costUsd, priceFor, usdPerEur } from "../usage";
+import { reportIncident } from "../incidents";
 
 // Herramientas del MCP de socios. Todas son de SOLO LECTURA: ninguna escribe en la base de datos
 // ni llama a algo que cambie el sistema (salvo el registro de tokens de OpenAI al consultar el RAG, que es el coste).
@@ -630,7 +631,7 @@ export const MCP_TOOLS: McpTool[] = [
       await query("SELECT 1");
       const dbMs = Date.now() - t0;
       const [settings, voz] = await Promise.all([getDashboardSettings(), isAiAvailable()]);
-      const vars = ["DATABASE_URL", "OPENAI_API_KEY", "OPENAI_CHAT_MODEL", "RETELL_API_KEY", "RETELL_FROM_NUMBER", "RETELL_OUTBOUND_AGENT_ID", "WEBHOOK_TOKEN", "CRON_SECRET", "EMAIL_NOTIFY_TO", "BUFFALO_INCIDENTS_TOKEN"];
+      const vars = ["DATABASE_URL", "OPENAI_API_KEY", "OPENAI_CHAT_MODEL", "OPENROUTER_API_KEY", "RETELL_API_KEY", "RETELL_FROM_NUMBER", "RETELL_OUTBOUND_AGENT_ID", "WEBHOOK_TOKEN", "CRON_SECRET", "EMAIL_NOTIFY_TO", "BUFFALO_INCIDENTS_TOKEN"];
       return {
         ahora_madrid: formatMadrid(new Date()),
         sistema_publicado: settings.systemPublished,
@@ -817,7 +818,7 @@ export const MCP_TOOLS: McpTool[] = [
         let llamadas = 0, centimos = 0, segundos = 0;
         let paginationKey: string | undefined;
         for (let page = 0; page < 20; page++) {
-          const data = (await retellRequest("/v2/list-calls", { limit: 1000, sort_order: "descending", ...(paginationKey ? { pagination_key: paginationKey } : {}) })) as
+          const data = (await retellRequest("/v3/list-calls", { limit: 1000, sort_order: "descending", ...(paginationKey ? { pagination_key: paginationKey } : {}) })) as
             { items?: { start_timestamp: number; call_cost?: { combined_cost?: number; total_duration_seconds?: number } }[]; has_more?: boolean; pagination_key?: string } | unknown[];
           const items = (Array.isArray(data) ? data : data.items ?? []) as { start_timestamp: number; call_cost?: { combined_cost?: number; total_duration_seconds?: number } }[];
           for (const c of items) {
@@ -831,7 +832,8 @@ export const MCP_TOOLS: McpTool[] = [
           paginationKey = (data as { pagination_key?: string }).pagination_key;
         }
         retell = { llamadas, minutos: Math.round(segundos / 60), euros: round(centimos / 100 / rate) };
-      } catch {
+      } catch (error) {
+        reportIncident("mcp/costes-retell", error);
         retell = { error: "No se ha podido consultar Retell ahora" };
       }
 
