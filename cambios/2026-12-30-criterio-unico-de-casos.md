@@ -21,8 +21,9 @@ De 85 consultas valoradas por el despacho, la IA acertó 67. En 15 de los 18 fal
 - También se descartan: Seguridad Social y prestaciones públicas, reclamaciones contra la Administración, negligencias médicas, asuntos de otro país y trámites para casarse.
 - Hay otra lista con lo que sí se lleva aunque se parezca: despidos aunque se hable del paro, incapacidades laborales, bajas y permisos, herencias con impuestos o deudas, embargos y préstamos.
 - En la columna «Según la IA», quien solo pide hablar con un abogado, sin contar un problema, sale como «Sin caso». Su aviso al abogado sigue llegando igual.
-- En el chat, la lista manda sobre la base de conocimiento.
-- Probado con las mismas 85 consultas: 75 aciertos (88 %) y los casos en que la IA dice que sí y el despacho que no bajan de 15 a 5 o 6. El resto necesita aclaraciones del despacho.
+- Los contratos que se rigen por la ley de otro país tampoco se llevan.
+- En el chat, la lista manda sobre la base de conocimiento. A quien ya es cliente no se le dice que su asunto no se lleva: se avisa a su abogado.
+- Probado con las mismas 85 consultas: entre 73 y 75 aciertos según la vuelta (86-88 %) y los casos en que la IA dice que sí y el despacho que no bajan de 15 a 5 o 6. El resto necesita aclaraciones del despacho.
 
 ## Cómo comprobarlo
 

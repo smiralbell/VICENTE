@@ -46,3 +46,14 @@ test("los dos agentes de voz llevan exactamente el mismo criterio", () => {
 test("la descripción de sistema_rag no ofrece jubilación ni pensiones como área laboral", () => {
   assert.doesNotMatch(TOOL_DESCRIPTIONS.sistema_rag, /Pensiones y jubilación/);
 });
+
+test("los contratos que se rigen por la ley de otro país quedan fuera también en la lista de lo que sí se lleva", () => {
+  assert.match(listaNoAtendidos(), /contratos y documentos que se rigen por la ley de otro país/);
+  assert.match(listaQueSi(), /contratos con empresas o particulares, salvo que se rijan por la ley de otro país/);
+});
+
+test("el chat no le dice a un cliente que su asunto no se lleva: lo deriva", () => {
+  const regla = AGENT_SYSTEM_PROMPT.split("\n").find((l) => l.startsWith("- Si ya es cliente"));
+  assert.match(regla, /ni le diga que el despacho no lleva ese asunto/);
+  assert.match(regla, /derivar_interno/);
+});

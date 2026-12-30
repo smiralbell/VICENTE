@@ -15,7 +15,7 @@ export const ASUNTOS_NO_ATENDIDOS: AsuntoNoAtendido[] = [
   },
   { nombre: "reclamaciones contra la Administración", detalle: "ayuntamientos y otros organismos públicos" },
   { nombre: "negligencias médicas", detalle: "errores o daños en tratamientos médicos o de estética" },
-  { nombre: "asuntos de otro país", detalle: "hechos ocurridos fuera de España o documentos que se rigen por la ley de otro país" },
+  { nombre: "asuntos de otro país", detalle: "hechos ocurridos fuera de España o contratos y documentos que se rigen por la ley de otro país" },
   { nombre: "trámites para casarse", detalle: "papeles y gestiones de la boda; las capitulaciones matrimoniales en España sí se llevan" },
 ];
 
@@ -29,7 +29,7 @@ export const ASUNTOS_QUE_SI: string[] = [
   "bajas, permisos por hijos y conciliación",
   "reclamaciones a la empresa, aunque se haya trabajado en otro país",
   "herencias, aunque haya deudas o impuestos",
-  "deudas, embargos, tarjetas, préstamos y contratos con empresas o particulares",
+  "deudas, embargos, tarjetas, préstamos y contratos con empresas o particulares, salvo que se rijan por la ley de otro país",
 ];
 
 export const listaQueSi = (): string => ASUNTOS_QUE_SI.join("; ");
