@@ -13,6 +13,22 @@ const FALLBACK_ANSWER = "Perdone, ahora mismo no logro formular la respuesta. ¿
 const CASO_ENTREGADO = /^(Solicitud registrada|Caso derivado al despacho)/;
 const RESPUESTA_CASO_ENTREGADO = "Su caso ya ha llegado al despacho. Si podemos ayudarle, un abogado se pondrá en contacto con usted.";
 
+const AVISO_SIN_PASOS =
+  "Conteste ya al último mensaje del cliente con lo que sabe: en este turno no puede usar más herramientas. " +
+  "No diga que ha registrado la solicitud ni que ha avisado al despacho, porque en este turno no se ha hecho.";
+
+// Si la IA gasta todos los pasos en herramientas, se le pide la respuesta sin ellas para no dejar al cliente sin contestar.
+async function respuestaSinHerramientas(messages: ChatMessage[]): Promise<string> {
+  try {
+    const cierre: ChatMessage = { role: "system", content: AVISO_SIN_PASOS };
+    const { content } = await chatCompletion(requireEnv("OPENAI_CHAT_MODEL"), [...messages, cierre]);
+    return content ?? "";
+  } catch (error) {
+    reportIncident("api/chat", error);
+    return "";
+  }
+}
+
 // Fecha en español y zona horaria de Madrid, como el "$now" de n8n.
 function spanishNow(): string {
   const parts = new Intl.DateTimeFormat("es-ES", {
@@ -83,6 +99,7 @@ export async function runChatTurn(sessionId: string, userText: string): Promise<
     break;
   }
 
+  if (!answer) answer = casoEntregado ? RESPUESTA_CASO_ENTREGADO : await respuestaSinHerramientas(messages);
   if (!answer) answer = FALLBACK_ANSWER;
   // Obligación legal: la primera respuesta de cada conversación dice siempre que quien atiende es una IA.
   if (!history.some((m) => m.role === "assistant")) answer = withAiDisclosure(answer);

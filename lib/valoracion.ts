@@ -5,6 +5,7 @@ import { query } from "./db";
 import { requireEnv } from "./env";
 import { reportIncident } from "./incidents";
 import { chatCompletion } from "./openai";
+import { listaNoAtendidos, listaQueSi } from "./criterioCasos";
 
 const LEADS_TABLE = "eliasymunozabogados_leads";
 const TRANSCRIPTIONS_TABLE = "eliasmunozabogados_transcripciones";
@@ -38,18 +39,27 @@ const MENSAJES_CHAT_MAX = 80;
 export const PENDIENTES_MAX = 100;
 const A_LA_VEZ = 3;
 
-const INSTRUCCIONES =
+export const INSTRUCCIONES =
   "Haces el prefiltro de casos de G. Elías y Muñoz Abogados (Madrid). Lee lo que ha contado la persona (formulario de la web, llamadas y chat) " +
-  "y responde SOLO con un JSON con estas claves:\n" +
+  "y di si el despacho aceptaría su caso. Fíjate en lo que cuenta la persona, no en lo que le contestó la IA: que la IA dijera que el despacho lo lleva no significa que lo lleve.\n\n" +
+  "ASUNTOS QUE EL DESPACHO NO LLEVA (area fuera-de-areas), aunque se parezcan a un área que sí lleva o la persona los llame «laboral» o «civil»:\n" +
+  `${listaNoAtendidos()}.\n` +
+  `SÍ LLEVA, aunque se parezca a lo anterior: ${listaQueSi()}.\n` +
+  "Lo que decide es lo que la persona quiere conseguir. Si trae varios asuntos y el despacho lleva alguno, elige ese. " +
+  "Calcular la jubilación, pedir una prestación o saber qué ventajas da una discapacidad no es laboral, aunque venga de un trabajo.\n\n" +
+  "NO HAY CASO (area sin-caso):\n" +
+  "- Llamada vacía, número equivocado, ventas o colaboraciones, o no se entiende qué le pasa.\n" +
+  "- Quien ya es cliente, o alguien de otra empresa o despacho, que solo quiere hablar con un abogado, dejar un recado o pedir cita sin contar un problema jurídico.\n" +
+  "- Quien se ofrece para un trabajo o busca empleo o alojamiento, aunque pregunte por el contrato que firmaría.\n" +
+  "Una persona nueva que pide un abogado de un área que el despacho lleva, o que quiere presentar una demanda, sí es un caso, aunque no dé detalles.\n\n" +
+  "Responde SOLO con un JSON con estas claves:\n" +
   "- caso: una frase corta en español (máximo 15 palabras) que resuma el caso, sin nombres, teléfonos ni emails. " +
   "Si no hay caso, di qué pasó (por ejemplo «Llamada sin contenido», «Número equivocado» o «Propuesta comercial»).\n" +
+  "- motivo: una frase breve en español que explique por qué lo aceptaría o no.\n" +
   "- area: una de estas claves: derecho-laboral, derecho-de-familia, derecho-civil, derecho-mercantil, derecho-penal, accidentes-de-trafico, " +
-  "reclamacion-de-cantidad, indemnizaciones, defectos-de-la-construccion, derecho-inmobiliario, procedimientos-judiciales, " +
-  "fuera-de-areas (extranjería, derecho concursal, protección de datos, temas fiscales o cualquier otra área que el despacho no lleva), " +
-  "sin-caso (no hay una consulta jurídica: llamada vacía, número equivocado, colaboraciones o ventas, solo preguntas generales).\n" +
+  "reclamacion-de-cantidad, indemnizaciones, defectos-de-la-construccion, derecho-inmobiliario, procedimientos-judiciales, fuera-de-areas, sin-caso.\n" +
   "- acepta: true si es una consulta jurídica real de una persona que puede ser cliente y es de un área que lleva el despacho; false en cualquier otro caso. " +
-  "Si la persona ya es cliente y llama por su asunto, valora ese asunto con el mismo criterio.\n" +
-  "- motivo: una frase breve en español que explique por qué.";
+  "Si la persona ya es cliente y cuenta su asunto, valora ese asunto con el mismo criterio.";
 
 export type Valoracion = { caso: string; area: string; iaAcepta: boolean; motivo: string };
 
