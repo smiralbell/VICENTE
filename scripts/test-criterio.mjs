@@ -57,3 +57,8 @@ test("el chat no le dice a un cliente que su asunto no se lleva: lo deriva", () 
   assert.match(regla, /ni le diga que el despacho no lleva ese asunto/);
   assert.match(regla, /derivar_interno/);
 });
+
+test("María no pregunta si es cliente a quien ya ha dicho que no lo es", () => {
+  const texto = voz("maria-inbound-prompt.md");
+  assert.match(texto, /Si ya ha dicho que no lo es .*NO se lo preguntes: ve al paso 3/);
+});
