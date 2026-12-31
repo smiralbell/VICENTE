@@ -37,7 +37,7 @@ export async function solicitudDesdeRetell(raw: unknown, url: string): Promise<{
     });
     return { status: 200, body: { result } };
   } catch (error) {
-    reportIncident("api/solicitud", error);
+    reportIncident("api/solicitud", error, { call_id: clean(call.call_id) });
     return { status: 500, body: { result: NO_REGISTRADA } };
   }
 }

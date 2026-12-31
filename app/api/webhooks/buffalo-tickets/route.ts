@@ -18,6 +18,7 @@ function isAuthorized(request: Request): boolean {
 
 export async function POST(request: Request) {
   if (!CALLBACK_TOKEN || !PROJECT_REF) {
+    reportIncident("webhooks/buffalo-tickets", new Error("Falta la variable BUFFALO_TICKET_CALLBACK_TOKEN o BUFFALO_PROJECT_REF"));
     return NextResponse.json(
       { error: "Callback no configurado" },
       { status: 500 }

@@ -1,9 +1,24 @@
 // Envío de errores de producción al CRM de Buffalo (proyecto de este cliente).
 // Nunca lanza excepciones: un fallo al avisar no debe romper el flujo principal.
+// Al CRM va la incidencia explicada (qué ha pasado, qué hacer, a quién afecta y desde cuándo), sin datos personales ni hora:
+// el CRM agrupa por el texto de «error». El texto técnico completo se queda en la base de datos.
+import { buildIncident, describeError, trackEpisode, type IncidentFields } from "./incidentFormat";
+import { INCIDENT_RULES } from "./incidentRules";
 
 const DEFAULT_ENDPOINT = "https://crm.buffaloia.com/api/webhooks/incidents";
 // Id del proyecto en el CRM de Buffalo. Debe ser siempre este.
 const CLIENT_ID = "504ba94c-2b9e-4f01-ab8b-65a2f8cdd25c";
+
+// El error de un correo lleva el asunto, y el asunto lleva el nombre del cliente.
+const sinAsunto = (mensaje: string) => mensaje.replace(/(Correo NO enviado[^«]*)«[^»]*»/, "$1«…»");
+
+// `extra.sessionId` o `extra.call_id` dicen de qué conversación es el fallo: así se sabe si es una sola o ya son varias.
+export function crmIncident(source: string, error: unknown, extra?: Record<string, unknown>): IncidentFields {
+  const mensaje = sinAsunto(describeError(error));
+  const conversacion = extra?.sessionId ?? extra?.call_id;
+  const episode = trackEpisode(`${source}|${mensaje.split(": ")[0]}`, conversacion ? String(conversacion) : null);
+  return buildIncident({ origen: source, mensaje, episode, rules: INCIDENT_RULES });
+}
 
 export async function reportIncident(source: string, error: unknown, extra?: Record<string, unknown>): Promise<void> {
   try {
@@ -20,8 +35,15 @@ export async function reportIncident(source: string, error: unknown, extra?: Rec
       .join("\n");
 
     console.error(text);
-    await saveLog(source, text);
+    // A la vez: si la base de datos no contesta, el aviso al CRM sale igual.
+    await Promise.all([saveLog(source, text), sendToCrm(crmIncident(source, error, extra))]);
+  } catch (reportError) {
+    console.error("No se pudo registrar el error", reportError);
+  }
+}
 
+async function sendToCrm(incident: IncidentFields): Promise<void> {
+  try {
     const token = process.env.BUFFALO_INCIDENTS_TOKEN;
     if (!token) {
       console.error("BUFFALO_INCIDENTS_TOKEN no configurado: el error no se ha enviado al CRM");
@@ -35,7 +57,7 @@ export async function reportIncident(source: string, error: unknown, extra?: Rec
         Authorization: `Bearer ${token}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({ error: text, client_id: CLIENT_ID }),
+      body: JSON.stringify({ client_id: CLIENT_ID, ...incident }),
       signal: AbortSignal.timeout(5000),
     });
     if (!res.ok) {

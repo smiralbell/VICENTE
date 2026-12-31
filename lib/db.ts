@@ -8,6 +8,10 @@ const pool = new Pool({
   ssl: process.env.NODE_ENV === "production" ? { rejectUnauthorized: true } : false,
 });
 
+// La base de datos corta una conexión en reposo (reinicio, red). Sin esto el error no lo captura nadie y puede cerrar la app;
+// el pool descarta esa conexión y abre otra cuando hace falta.
+pool.on("error", (error) => void reportIncident("db/conexion", error));
+
 export async function query<T = unknown>(
   text: string,
   params?: (string | number | boolean | null)[]

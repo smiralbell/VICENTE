@@ -12,14 +12,14 @@ export async function answerChat(sessionId: string, text: string): Promise<strin
     try {
       return await handleOfflineChat(sessionId, text);
     } catch (error) {
-      reportIncident("chat/answer", error);
+      reportIncident("chat/answer", error, { sessionId });
       return OFFLINE_ASK;
     }
   }
   try {
     return await runChatTurn(sessionId, text);
   } catch (error) {
-    reportIncident("api/chat", error);
+    reportIncident("api/chat", error, { sessionId });
     return handleOfflineChat(sessionId, text, "fallo_ia");
   }
 }

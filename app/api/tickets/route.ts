@@ -116,6 +116,7 @@ export async function POST(request: Request) {
     const data = await res.json().catch(() => ({}));
 
     if (!res.ok || !data.ok) {
+      reportIncident("api/tickets", new Error(`El CRM no ha aceptado el ticket: HTTP ${res.status}`));
       return NextResponse.json(
         {
           error: data.error || data.message || "Error al enviar la incidencia",

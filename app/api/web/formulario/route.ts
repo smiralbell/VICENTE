@@ -20,12 +20,16 @@ export async function POST(request: Request) {
   try {
     const type = request.headers.get("content-type") ?? "";
     body = type.includes("application/json") ? await request.json() : Object.fromEntries((await request.formData()).entries());
-  } catch {
+  } catch (error) {
+    reportIncident("api/web/formulario", error);
     return json(request, { error: "Invalid body" }, 400);
   }
 
   // Los envíos llegan desde el servidor de la web (una sola IP): límite amplio, solo contra abusos.
-  if (tooMany(`form:ip:${clientIp(request)}`, 30)) return json(request, { error: "Too many requests" }, 429);
+  if (tooMany(`form:ip:${clientIp(request)}`, 30)) {
+    reportIncident("api/web/formulario", new Error("Formularios rechazados: han llegado más de 30 en un minuto"));
+    return json(request, { error: "Too many requests" }, 429);
+  }
 
   try {
     const status = await handleOutbound({
