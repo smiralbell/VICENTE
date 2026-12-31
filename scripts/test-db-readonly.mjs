@@ -43,3 +43,7 @@ test("si ni siquiera se puede deshacer, la conexión se descarta en vez de volve
   await readOnlyQuery("SELECT 1");
   assert.deepEqual(pg.log.at(-1), { release: "destruida" });
 });
+
+test("una conexión en reposo cortada no tumba la app: el pool tiene quien recoja el error", () => {
+  assert.equal(typeof pg.poolListeners.error, "function");
+});

@@ -50,7 +50,7 @@ export async function POST(request: Request) {
     const output = await answerChat(sessionId, text);
     return json(request, { output });
   } catch (error) {
-    reportIncident("api/chat", error);
+    reportIncident("api/chat", error, { sessionId });
     // El widget no enseña nada si recibe un error: al visitante se le contesta con un mensaje amable.
     return fromN8n ? json(request, { error: "Processing failed" }, 500) : json(request, { output: FALLBACK });
   }

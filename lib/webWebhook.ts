@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { reportIncident } from "./incidents";
 import { webhookTokens } from "./webhookAuth";
 
 // Utilidades de los webhooks públicos que llama la web del despacho (widget de chat y formulario), sin n8n en medio.
@@ -36,8 +37,13 @@ function webKeys(): string[] {
 export function checkWebKey(request: Request): NextResponse | null {
   const keys = webKeys();
   if (!keys.length) return null;
-  const key = new URL(request.url).searchParams.get("key") ?? "";
-  if (!keys.includes(key)) return json(request, { error: "Unauthorized" }, 401);
+  const url = new URL(request.url);
+  const key = url.searchParams.get("key") ?? "";
+  if (!keys.includes(key)) {
+    // Con una clave puesta pero incorrecta es casi seguro la web con la clave antigua: se pierde todo lo que envía.
+    if (key) reportIncident("webhook/token", new Error(`Se rechazan las peticiones a ${url.pathname}: la clave no coincide con WEB_WEBHOOK_KEY`));
+    return json(request, { error: "Unauthorized" }, 401);
+  }
   return null;
 }
 

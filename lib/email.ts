@@ -1,6 +1,7 @@
 import nodemailer from "nodemailer";
 import { requireEnv } from "./env";
 import { query } from "./db";
+import { reportIncident } from "./incidents";
 
 // Destinatarios de todos los correos al despacho menos las derivaciones (nuevo lead, citas modificadas o anuladas, avisos):
 // EMAIL_NOTIFY_TO más EMAIL_CITAS_EXTRA_TO si está puesta (direcciones separadas por comas), sin repetir ninguna.
@@ -60,7 +61,7 @@ async function logEmail(log: EmailLog): Promise<void> {
       [log.estado, log.intentos, log.to, log.bcc || null, log.subject, htmlToText(log.html), log.html, log.error ?? null]
     );
   } catch (error) {
-    console.error("No se pudo guardar el correo en el registro", error);
+    reportIncident("email/registro", error);
   }
 }
 

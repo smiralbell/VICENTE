@@ -27,7 +27,12 @@ class FakeClient {
   }
 }
 
+export const poolListeners = {};
+
 export class Pool {
+  on(event, listener) {
+    poolListeners[event] = listener;
+  }
   async connect() {
     return new FakeClient();
   }

@@ -49,7 +49,7 @@ export async function handleOfflineChat(sessionId: string, text: string, motivo:
       email: after.email,
       mensaje: conversation,
       nota: !avisado ? undefined : "Ahora ha dejado sus datos de contacto.",
-    }).catch((error) => reportIncident("chat/offline", error));
+    }).catch((error) => reportIncident("chat/offline", error, { sessionId }));
   }
   return reply;
 }

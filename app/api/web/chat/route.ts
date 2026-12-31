@@ -35,7 +35,7 @@ export async function POST(request: Request) {
   try {
     return json(request, [{ output: await answerChat(sessionId, text) }]);
   } catch (error) {
-    reportIncident("api/web/chat", error);
+    reportIncident("api/web/chat", error, { sessionId });
     return json(request, [{ output: FALLBACK }]);
   }
 }

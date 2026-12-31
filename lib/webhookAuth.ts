@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { reportIncident } from "./incidents";
 
 // Si WEBHOOK_TOKEN está definido, los webhooks exigen la cabecera x-webhook-token o el parámetro ?token=.
 // WEBHOOK_TOKEN admite varios valores separados por comas: así se puede cambiar el token sin cortar el servicio
@@ -16,6 +17,11 @@ export function hasWebhookToken(request: Request): boolean {
 export function checkWebhookToken(request: Request): NextResponse | null {
   if (!webhookTokens().length) return null;
   if (!hasWebhookToken(request)) {
+    const url = new URL(request.url);
+    // Con un token puesto pero incorrecto es casi seguro Retell o la web con el token antiguo: se pierde todo lo que envían.
+    if (request.headers.get("x-webhook-token") || url.searchParams.get("token")) {
+      reportIncident("webhook/token", new Error(`Se rechazan las peticiones a ${url.pathname}: el token no coincide con WEBHOOK_TOKEN`));
+    }
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
   return null;
@@ -25,6 +31,7 @@ export function checkWebhookToken(request: Request): NextResponse | null {
 export function checkCronSecret(request: Request): NextResponse | null {
   const expected = process.env.CRON_SECRET;
   if (!expected) {
+    reportIncident("webhook/token", new Error("Falta la variable CRON_SECRET: las tareas programadas no se ejecutan"));
     return NextResponse.json({ error: "CRON_SECRET not configured" }, { status: 500 });
   }
 

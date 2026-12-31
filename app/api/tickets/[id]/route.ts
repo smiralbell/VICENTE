@@ -52,6 +52,7 @@ export async function DELETE(_request: Request, context: RouteContext) {
 
     const buffaloNotFound = buffaloResult.status === 404;
     if (!buffaloResult.ok && !buffaloNotFound) {
+      reportIncident("api/tickets/[id]", new Error(`El CRM no ha borrado el ticket: HTTP ${buffaloResult.status}`));
       const errorMessage =
         (typeof buffaloResult.data.error === "string" && buffaloResult.data.error) ||
         (typeof buffaloResult.data.message === "string" && buffaloResult.data.message) ||

@@ -80,7 +80,7 @@ export async function runChatTurn(sessionId: string, userText: string): Promise<
     } catch (error) {
       if (!casoEntregado) throw error;
       // El caso ya está en el despacho y solo falta decírselo al cliente: se confirma sin la IA.
-      reportIncident("api/chat", error);
+      reportIncident("api/chat", error, { sessionId });
       answer = RESPUESTA_CASO_ENTREGADO;
       break;
     }

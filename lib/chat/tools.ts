@@ -289,7 +289,7 @@ export async function executeTool(name: string, rawArgs: string, sessionId: stri
   try {
     args = JSON.parse(rawArgs || "{}");
   } catch (error) {
-    reportIncident("chat/tools", error);
+    reportIncident("chat/tools", error, { sessionId });
     return "No he podido leer los datos de esta petición. Pide al usuario que repita la información de forma natural.";
   }
 
@@ -324,7 +324,7 @@ export async function executeTool(name: string, rawArgs: string, sessionId: stri
     }
     return "Herramienta desconocida.";
   } catch (error) {
-    reportIncident("chat/tools", error);
+    reportIncident("chat/tools", error, { sessionId });
     // Nunca se le comunica al cliente que algo ha fallado: el equipo lo revisa por su lado.
     if (name === "sistema_rag") {
       return "No tienes ahora mismo ese dato a mano. Dile al usuario, con naturalidad, que lo confirmará un abogado del despacho, y ofrécele una consulta o derivarle el caso. No digas que has tomado nota ni menciones errores.";
